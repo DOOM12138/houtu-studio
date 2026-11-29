@@ -1,7 +1,8 @@
 import sharp from 'sharp';
+import {DESKTOP_PHOTO_PIXELS} from '../public/upload-limits.js';
 import {settings} from '../frontend/engine.js';
 export async function frameTones(bytes){
- const {data,info}=await sharp(bytes,{limitInputPixels:40000000}).rotate().resize({width:192,height:192,fit:'inside',withoutEnlargement:true}).toColourspace('srgb').ensureAlpha().raw().toBuffer({resolveWithObject:true});
+ const {data,info}=await sharp(bytes,{limitInputPixels:DESKTOP_PHOTO_PIXELS}).rotate().resize({width:192,height:192,fit:'inside',withoutEnlargement:true}).toColourspace('srgb').ensureAlpha().raw().toBuffer({resolveWithObject:true});
  const bins=new Uint32Array(256);let count=0;
  for(let i=0;i<data.length;i+=4){if(data[i+3]<128)continue;bins[Math.round(data[i]*.2126+data[i+1]*.7152+data[i+2]*.0722)]++;count++;}
  if(!count)return null;

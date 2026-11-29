@@ -3,6 +3,7 @@ import path from 'node:path';
 import {existsSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import sharp from 'sharp';
+import {DESKTOP_PHOTO_PIXELS} from '../public/upload-limits.js';
 import {PRESETS} from '../public/catalog.js';
 import {PLANNING_VERSION,planningOptions,localObservation,localProposal,planningPrompt,planningOperations,choosePlanningProvider} from '../public/studio-planning.js';
 import {recipeValue,recipeReport} from './studio-recipe.mjs';
@@ -84,9 +85,9 @@ export class StudioPlanner{
    const artifacts=[];
    for(const photo of source.photos){
     this.guard(c);const asset=await this.workflows.asset(photo.originalWorkflowId,photo.originalAsset);
-    const preview=await sharp(asset.file,{limitInputPixels:40000000}).rotate().flatten({background:'#ededed'}).toColourspace('srgb').resize({width:1200,height:1200,fit:'inside',withoutEnlargement:true}).jpeg({quality:88}).toBuffer();
+    const preview=await sharp(asset.file,{limitInputPixels:DESKTOP_PHOTO_PIXELS}).rotate().flatten({background:'#ededed'}).toColourspace('srgb').resize({width:1200,height:1200,fit:'inside',withoutEnlargement:true}).jpeg({quality:88}).toBuffer();
     const saved=await this.workflows.putAsset(w.id,preview,'image/jpeg');photo.previewAsset=saved.id;artifacts.push({id:saved.id,type:'image',label:photo.name+' · 本轮分析预览'});
-    for(const ref of photo.references){const a=await this.workflows.asset(photo.workflowId,ref.assetId),b=await sharp(a.file,{limitInputPixels:40000000}).rotate().flatten({background:'#ededed'}).resize({width:1200,height:1200,fit:'inside',withoutEnlargement:true}).jpeg({quality:88}).toBuffer(),r=await this.workflows.putAsset(w.id,b,'image/jpeg');ref.previewAsset=r.id;}
+    for(const ref of photo.references){const a=await this.workflows.asset(photo.workflowId,ref.assetId),b=await sharp(a.file,{limitInputPixels:DESKTOP_PHOTO_PIXELS}).rotate().flatten({background:'#ededed'}).resize({width:1200,height:1200,fit:'inside',withoutEnlargement:true}).jpeg({quality:88}).toBuffer(),r=await this.workflows.putAsset(w.id,b,'image/jpeg');ref.previewAsset=r.id;}
    }
    this.guard(c);await this.workflows.checkpoint(w.id,'source',source,artifacts,'原图、参考用途和规划设置已固定；未调用跑图。');
    this.launch(c,w.id);return {accepted:true,workflowId:w.id};
