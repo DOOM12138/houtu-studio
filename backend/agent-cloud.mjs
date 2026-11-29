@@ -4,7 +4,7 @@ import {DESKTOP_PHOTO_PIXELS} from '../public/upload-limits.js';
 import {checkPrompt,validateAgentCheck} from './agent-planning.mjs';
 export const CLOUD_AGENT_VERSION='agent-cloud-models-v3';
 export const MASK_CHECK_VERSION='agent-mask-check-v2-minor-details';
-export const needsSubject=config=>agentActions(config).some(id=>['person','belly','clean','small','effects'].includes(id));
+export const needsSubject=config=>agentActions(config).some(id=>['person','belly','clean','shape','outfit','skin','subject-color','background-color','small','effects'].includes(id));
 export const cloudInternalAction=(config,id)=>!!config.hardwarePolicy&&(id==='subject'?needsSubject(config):id==='upscale'&&config.tasks.includes('upscale'));
 export function cloudInternalPrompt(config,id){
  if(id==='subject')return '任务：为附图制作一张用于照片编辑的二值分割标签图，只输出标签图。前景类别为画面中的主角及其全部可见衣物、头发、饰件和随身物品，像素值为255（白色）；其余背景像素值为0（黑色）。严格保持附图的宽高比、取景、位置和外轮廓，不新增、移除或改造照片中的对象。前景内部的衣纹、印花、绳结、垂饰和金属装饰也标为白色，不按它们原有的明暗或颜色挖孔；只有原图中确实能看到背景的空隙才标黑色。边缘可使用少量灰阶抗锯齿。输出不含照片纹理、文字、图例、描边或额外画面。';
