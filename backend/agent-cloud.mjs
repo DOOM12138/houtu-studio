@@ -1,16 +1,24 @@
 import {agentActions} from '../public/retouch-agent-options.js';
 import sharp from 'sharp';
+import {DESKTOP_PHOTO_PIXELS} from '../public/upload-limits.js';
 import {checkPrompt,validateAgentCheck} from './agent-planning.mjs';
-export const CLOUD_AGENT_VERSION='agent-cloud-models-v1';
+export const CLOUD_AGENT_VERSION='agent-cloud-models-v3';
+export const MASK_CHECK_VERSION='agent-mask-check-v2-minor-details';
 export const needsSubject=config=>agentActions(config).some(id=>['person','belly','clean','small','effects'].includes(id));
 export const cloudInternalAction=(config,id)=>!!config.hardwarePolicy&&(id==='subject'?needsSubject(config):id==='upscale'&&config.tasks.includes('upscale'));
 export function cloudInternalPrompt(config,id){
- if(id==='subject')return '仅生成原图主体的像素级黑白保护蒙版，不生成修后照片。保持原图取景、比例、姿态和人物位置完全对齐。主角完整可见的人物、头发、服装、肢体、耳朵、道具为白色；背景、路人、灯架为纯黑。发丝边缘可柔和灰阶；不能有文字、棋盘格、描边、阴影或新人物。白色代表需要保留的主角，不包含背景。不要修改人物形状，不把人像改成居中肖像。';
+ if(id==='subject')return '任务：为附图制作一张用于照片编辑的二值分割标签图，只输出标签图。前景类别为画面中的主角及其全部可见衣物、头发、饰件和随身物品，像素值为255（白色）；其余背景像素值为0（黑色）。严格保持附图的宽高比、取景、位置和外轮廓，不新增、移除或改造照片中的对象。前景内部的衣纹、印花、绳结、垂饰和金属装饰也标为白色，不按它们原有的明暗或颜色挖孔；只有原图中确实能看到背景的空隙才标黑色。边缘可使用少量灰阶抗锯齿。输出不含照片纹理、文字、图例、描边或额外画面。';
  if(id==='upscale')return '仅对当前成片做细节增强与清晰度提升，尽可能输出原生4K长边。逐像素尊重原有构图、身份、眼型、妆容、发色、服装纹样、光向与颜色；不再次执行厚涂、瘦身、换背景或增加特效。皮肤、发丝与织物纹理清楚但不过锐，不产生新五官、文字或重复细节。保持当前媒介和宽高比。输出一张增强后的图片。';
  throw Error('此节点没有获得云端模型执行授权。');
 }
-export const maskCheckPrompt=()=> '图片1为原图，图片2为待验证的主体黑白蒙版，图片3为程序按同一坐标生成的绿色覆盖叠加图。用叠加图对照边界，重点核对持物手、细长道具、托盘以及手臂与躯干间的空隙。只分析，不能生成图或调用工具。逐项检查蒙版是否与原图像素构图对齐、完整包含主角的可见全身和头发服装道具、排除背景与路人、边缘没有明显缺口或大范围溢出。不要识别真人姓名。只返回JSON {aligned:boolean,complete:boolean,backgroundExcluded:boolean,edgesAcceptable:boolean,confidence:0..1,summary:中文具体依据}。不能确认的项目按false，不要把近似轮廓称作精确抠图。';
-export function validateCloudMask(value){if(!value||!['aligned','complete','backgroundExcluded','edgesAcceptable'].every(k=>typeof value[k]==='boolean')||!Number.isFinite(value.confidence)||value.confidence<0||value.confidence>1||typeof value.summary!=='string')throw Error('云端蒙版检查没有返回完整依据。');return {...Object.fromEntries(['aligned','complete','backgroundExcluded','edgesAcceptable'].map(k=>[k,value[k]])),confidence:value.confidence,summary:value.summary.slice(0,1800),pass:value.confidence>=.85&&['aligned','complete','backgroundExcluded','edgesAcceptable'].every(k=>value[k])};}
+export const maskCheckPrompt=()=> '图片1为原图，图片2为待验证的主体黑白蒙版，图片3为同坐标绿色覆盖叠加图。只分析原图实际可见的对象，不能生成图或调用工具。核对位置比例、面部及主要发团、躯干服装、手脚和实际可见的主要道具是否覆盖；背景、路人和灯具应排除。不因原图没有托盘或无法确认额外道具而判定缺失。放宽范围仅限少量孤立发梢、细发丝及小型头饰细环的不连续；这些轻微缺口可以保留为瑕疵，但不能称作精确抠图。漏掉面部、主要发团、肢体、服装块、主要道具，或者整体错位、背景误选、大面积缺口或溢出，均不可放宽。完整性complete及边缘edgesAcceptable仍按严格标准报告；轻微瑕疵另报minorDetailGapsOnly、minorGapTypes和coreComplete、majorEdgeDefects，由程序决定容差。只返回JSON {aligned:boolean,complete:boolean,backgroundExcluded:boolean,edgesAcceptable:boolean,confidence:0..1,coreComplete:boolean,majorEdgeDefects:boolean,minorDetailGapsOnly:boolean,minorGapTypes:[仅可填hair-tip或thin-headpiece；其他缺陷填other],summary:中文具体证据与瑕疵说明}。无法判断主体完整性时coreComplete=false，无法判断严重边缘问题时majorEdgeDefects=true。不要识别真人姓名。';
+export function validateCloudMask(value){
+ if(!value||!['aligned','complete','backgroundExcluded','edgesAcceptable'].every(k=>typeof value[k]==='boolean')||!Number.isFinite(value.confidence)||value.confidence<0||value.confidence>1||typeof value.summary!=='string')throw Error('云端蒙版检查没有返回完整依据。');
+ const strict=['aligned','complete','backgroundExcluded','edgesAcceptable'].every(k=>value[k]);
+ const types=value.minorGapTypes;
+ const minorOnly=value.aligned&&value.backgroundExcluded&&value.coreComplete===true&&value.majorEdgeDefects===false&&value.minorDetailGapsOnly===true&&Array.isArray(types)&&types.length>0&&types.every(k=>['hair-tip','thin-headpiece'].includes(k));
+ return {...Object.fromEntries(['aligned','complete','backgroundExcluded','edgesAcceptable'].map(k=>[k,value[k]])),confidence:value.confidence,summary:value.summary.slice(0,1800),version:MASK_CHECK_VERSION,coreComplete:value.coreComplete??null,majorEdgeDefects:value.majorEdgeDefects??null,minorDetailGapsOnly:value.minorDetailGapsOnly===true,minorGapTypes:Array.isArray(types)?types:[],toleranceApplied:!strict&&!!minorOnly&&value.confidence>=.85,pass:value.confidence>=.85&&value.coreComplete!==false&&value.majorEdgeDefects!==true&&(strict||minorOnly)};
+}
 const inputRequired=message=>Object.assign(Error(message),{code:'INPUT_REQUIRED'});
 export async function subjectMaskOverlay(original, mask) {
  const image = await sharp(original).rotate().toColourspace('srgb').removeAlpha().raw().toBuffer({resolveWithObject:true});
@@ -26,7 +34,7 @@ export async function subjectMaskOverlay(original, mask) {
 }
 
 export async function cloudSubject(service,w,node,token,run,inputAsset){
- const rendered=await service.renderImage(w,node,token,run,inputAsset,{id:'subject',parameters:{}}),source=await service.workflows.asset(w.id,inputAsset),bytes=await service.bytes(w.id,rendered.imageAsset),mask=await sharp(bytes,{limitInputPixels:40000000}).flatten({background:'black'}).removeAlpha().greyscale().resize(source.width,source.height,{fit:'fill'}).png().toBuffer(),saved=await service.workflows.putAsset(w.id,mask,'image/png'),stats=await sharp(mask).stats();
+ const rendered=await service.renderImage(w,node,token,run,inputAsset,{id:'subject',parameters:{}}),source=await service.workflows.asset(w.id,inputAsset),bytes=await service.bytes(w.id,rendered.imageAsset),mask=await sharp(bytes,{limitInputPixels:DESKTOP_PHOTO_PIXELS}).flatten({background:'black'}).removeAlpha().greyscale().resize(source.width,source.height,{fit:'fill'}).png().toBuffer(),saved=await service.workflows.putAsset(w.id,mask,'image/png'),stats=await sharp(mask).stats();
  const pixels=await sharp(mask).raw().toBuffer();let white=0,black=0;for(const value of pixels){if(value>=245)white++;if(value<=10)black++;}const metrics={whiteFraction:white/pixels.length,blackFraction:black/pixels.length,softFraction:1-(white+black)/pixels.length};
  const candidate={...rendered,imageAsset:inputAsset,estimatedMask:saved.id,origin:'cloud-generated-mask',engine:'ChatGPT-image',localNeuralInference:false,maskMetrics:metrics};await service.partial(w.id,node.id,token,candidate);
  if(stats.channels[0].mean<1||stats.channels[0].mean>250||metrics.whiteFraction<.005||metrics.blackFraction<.005||metrics.softFraction>.25)throw inputRequired('云端蒙版覆盖或黑白分区异常，请确认或上传白色保留主体的蒙版，原请求不会重发。');

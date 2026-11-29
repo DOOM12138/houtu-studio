@@ -1,6 +1,7 @@
 import https from 'node:https';
 import { lookup } from 'node:dns/promises';
 import sharp from 'sharp';
+import {DESKTOP_PHOTO_PIXELS} from '../public/upload-limits.js';
 const hosts=['xiaohongshu.com','xhslink.com','xhscdn.com','unsplash.com','pexels.com','wikimedia.org','hueyingai.cn','pixcakeai.com'];
 function allowed(url){return url.protocol==='https:'&&!url.username&&!url.password&&(!url.port||url.port==='443')&&hosts.some(h=>url.hostname===h||url.hostname.endsWith('.'+h));}
 function public4(ip){const [a,b]=ip.split('.').map(Number);return a>0&&a<224&&a!==10&&a!==127&&a!==169&&!(a===172&&b>=16&&b<=31)&&!(a===192&&(b===168||b===0))&&!(a===100&&b>=64&&b<=127)&&!(a===198&&(b===18||b===19));}
@@ -23,7 +24,7 @@ export async function importReference(raw){
     if(!image)throw new Error('公开页面没有可读取的参考图；请保存图片或截图后上传。');result=await publicFetch(new URL(unescape(image),source).href);
   }
   if(!result.type.startsWith('image/')||/svg/i.test(result.type))throw new Error('参考链接没有返回受支持的图片，请直接上传。');
-  const bytes=await sharp(result.bytes,{limitInputPixels:40000000}).rotate().toColourspace('srgb').resize({width:1400,height:1400,fit:'inside',withoutEnlargement:true}).jpeg({quality:90}).toBuffer();
+  const bytes=await sharp(result.bytes,{limitInputPixels:DESKTOP_PHOTO_PIXELS}).rotate().toColourspace('srgb').resize({width:1400,height:1400,fit:'inside',withoutEnlargement:true}).jpeg({quality:90}).toBuffer();
   return {image:'data:image/jpeg;base64,'+bytes.toString('base64'),source};
 }
 export async function searchReferences(query,load=publicFetch){

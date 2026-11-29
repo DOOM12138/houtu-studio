@@ -5,10 +5,11 @@ import {normalizeModel} from '../public/model-options.js';
 import path from 'node:path';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import sharp from 'sharp';
+import {DESKTOP_PHOTO_PIXELS} from '../public/upload-limits.js';
 import {createHash} from 'node:crypto';
 import {decodeImage} from '../lib/painting.mjs';
 import {PORTRAIT_AREAS,portraitOptions} from '../public/portrait-options.js';
-export async function pictureSignature(bytes){const decoded=await sharp(bytes,{limitInputPixels:40000000,failOn:'error'}).rotate().toColourspace('srgb').ensureAlpha().raw().toBuffer({resolveWithObject:true});return createHash('sha256').update(`${decoded.info.width}x${decoded.info.height}:`).update(decoded.data).digest('hex');}
+export async function pictureSignature(bytes){const decoded=await sharp(bytes,{limitInputPixels:DESKTOP_PHOTO_PIXELS,failOn:'error'}).rotate().toColourspace('srgb').ensureAlpha().raw().toBuffer({resolveWithObject:true});return createHash('sha256').update(`${decoded.info.width}x${decoded.info.height}:`).update(decoded.data).digest('hex');}
 export async function resolvePicture(input,{jobs,workflows}){
  let bytes,parentJobId=null,parentWorkflowId=null,sourceAsset=null,sourceStep=null,sourceOrigin=null;
  const ref=input.source;

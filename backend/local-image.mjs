@@ -1,8 +1,9 @@
-﻿import sharp from 'sharp';
+import sharp from 'sharp';
+import {DESKTOP_PHOTO_PIXELS} from '../public/upload-limits.js';
 import {createHash} from 'node:crypto';
 import {toneChoice,createToneState,toneSettings} from '../frontend/tonal-looks.js';
 import {render,settings,analyze} from '../frontend/engine.js';
-const INPUT={limitInputPixels:40000000,failOn:'error'};
+const INPUT={limitInputPixels:DESKTOP_PHOTO_PIXELS,failOn:'error'};
 const bound=(value,min,max,fallback)=>Number.isFinite(Number(value))?Math.max(min,Math.min(max,Number(value))):fallback;
 export const safeName=value=>String(value||'photo').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').trim().slice(0,100)||'photo';
 export function localOptions(input={}){

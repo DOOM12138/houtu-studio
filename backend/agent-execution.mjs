@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import {applyProtectionMask} from '../lib/images.mjs';
 import {readFile} from 'node:fs/promises';
 import {composite} from './compositor.mjs';
 import {gradeProcess} from './local-image.mjs';
@@ -77,6 +78,7 @@ export async function executeAgentStep(service,w,node,token,run,inputAsset){
   return {...base,plan,analysis};
  }
  if(node.id==='subject'){
+  if(config.autoReviewVersion&&!w.steps.find(s=>s.id==='plan')?.output?.plan?.actions.some(a=>!a.skip&&['clean','shape','belly','outfit','skin','person','subject-color','background-color','effects','small'].includes(a.id)))return {...base,skipped:true,reason:'逐项分析没有需要主体范围的编辑，不生成蒙版。'};
   const actions=w.steps.find(s=>s.id==='plan').output.plan.actions,needed=actions.some(a=>!a.skip&&['person','belly','clean','small','effects'].includes(a.id));if(!needed)return {...base,maskAsset:null,skipped:true,reason:'所选流程未需要主体像素蒙版。'};
   if(w.steps.find(s=>s.id==='inspect')?.output?.subjectPresent===false&&!actions.some(a=>!a.skip&&['person','belly','clean'].includes(a.id)))return {...base,maskAsset:null,skipped:true,reason:'规划未发现需要保护的人物；只执行已勾选的背景特效／小合成。',origin:'planning-no-visible-subject'};
   if(source.protectionMask){const original=await service.bytes(id,source.protectionMask),mask=await sharp(original).flatten({background:'black'}).removeAlpha().greyscale().negate().png().toBuffer(),saved=await service.workflows.putAsset(id,mask,'image/png');return {...base,maskAsset:saved.id,origin:'saved-confirmed-mask',requiresReview:false};}
@@ -104,19 +106,22 @@ export async function executeAgentStep(service,w,node,token,run,inputAsset){
  }
  if(!action||!agentActions(config).includes(action.id))throw Error('此节点不是已勾选的执行任务。');if(action.skip)return {...base,skipped:true,reason:action.reason};
  if(imageAction(action.id))return service.renderImage(w,node,token,run,inputAsset,action,{repair});
+ if(['subject-color','background-color'].includes(action.id)){
+  const maskAsset=w.steps.find(s=>s.id==='subject')?.output?.maskAsset;if(!maskAsset)throw inputRequired('主体与背景调色需要可靠主体范围。');const original=await bytes(),mask=await service.bytes(id,maskAsset),selected=action.id==='background-color'?await sharp(mask).negate().png().toBuffer():mask;const graded=await gradeProcess(original,action.parameters.settings||{}),output=await applyProtectionMask(graded,original,selected,{matchBoundary:false});return {...base,imageAsset:(await service.workflows.putAsset(id,output,'image/png',{derivedImage:true})).id,engine:'local-sRGB-masked',scope:action.id,maskAsset,settings:action.parameters.settings,assessmentKeys:action.assessmentKeys};
+ }
  if(action.id==='color'){
   if(keepsOriginalGrade(config))return {...base,skipped:true,reason:'厚涂沿用原图影调，继续使用人物步骤成品，不叠加全局色温或曝光。'};
   if(config.toneMethod==='source-curve-v1'){
    const scene=w.steps.find(s=>s.id==='plan').output.plan.sceneProfile;
    const settings=tutorialToneSettings(config.tone,action.parameters.settings,scene?.tones);
    const output=await gradeProcess(await bytes(),settings);
-   return {...base,imageAsset:(await service.workflows.putAsset(id,output,'image/png')).id,engine:'local-sRGB',settings,tone:config.tone,sceneProtection:'保留白平衡，以原片亮度分布决定中间调曲线。'};
+   return {...base,imageAsset:(await service.workflows.putAsset(id,output,'image/png',{derivedImage:true})).id,engine:'local-sRGB',settings,tone:config.tone,sceneProtection:'保留白平衡，以原片亮度分布决定中间调曲线。'};
   }
-  const tone=config.tone==='none'?null:{id:{dark:'dark-clean',bright:'bright-air',cinema:'cinema-teal'}[config.tone],amount:50},report={};const output=await gradeProcess(await bytes(),action.parameters.settings||{},{look:tone,report,...(config.sceneGuide?{resolveSettings:finalSceneGrade(action.parameters.settings,w.steps.find(s=>s.id==='plan').output.plan.sceneProfile)}:{})});return {...base,imageAsset:(await service.workflows.putAsset(id,output,'image/png')).id,engine:'local-sRGB',settings:report.settings,tone:report.tone,...(action.colorGuard?{sceneProtection:action.colorGuard+(tone?' 已合并所选影调，并对最终基础参数限幅。':'')}:{})};
+  const tone=config.tone==='none'?null:{id:{dark:'dark-clean',bright:'bright-air',cinema:'cinema-teal'}[config.tone],amount:50},report={};const output=await gradeProcess(await bytes(),action.parameters.settings||{},{look:tone,report,...(config.sceneGuide?{resolveSettings:finalSceneGrade(action.parameters.settings,w.steps.find(s=>s.id==='plan').output.plan.sceneProfile)}:{})});return {...base,imageAsset:(await service.workflows.putAsset(id,output,'image/png',{derivedImage:true})).id,engine:'local-sRGB',settings:report.settings,tone:report.tone,...(action.colorGuard?{sceneProtection:action.colorGuard+(tone?' 已合并所选影调，并对最终基础参数限幅。':'')}:{})};
  }
  if(action.id==='effects'){
   const maskId=w.steps.find(s=>s.id==='subject')?.output?.maskAsset,mask=maskId?await service.bytes(id,maskId):null;
-  const output=await composite(await bytes(),null,mask,{mode:'effects',effect:action.parameters.effect,amount:action.parameters.amount,seed:parseInt(w.id.replaceAll('-','').slice(0,8),16),protectSubject:true});return {...base,imageAsset:(await service.workflows.putAsset(id,output,'image/png')).id,engine:'local-effects',effect:action.parameters.effect,amount:action.parameters.amount};
+  const output=await composite(await bytes(),null,mask,{mode:'effects',effect:action.parameters.effect,amount:action.parameters.amount,seed:parseInt(w.id.replaceAll('-','').slice(0,8),16),protectSubject:true});return {...base,imageAsset:(await service.workflows.putAsset(id,output,'image/png',{derivedImage:true})).id,engine:'local-effects',effect:action.parameters.effect,amount:action.parameters.amount};
  }
  if(action.id==='upscale'){
   if(config.hardwarePolicy&&service.compute(w)==='cloud')return cloudUpscale(service,w,node,token,run,inputAsset);

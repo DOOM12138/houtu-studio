@@ -1,11 +1,12 @@
 import {createHash} from 'node:crypto';
 import sharp from 'sharp';
+import {DESKTOP_PHOTO_PIXELS} from '../public/upload-limits.js';
 import {workflowImage} from '../lib/workflow-image.mjs';
 import {normalizeEditOptions,decodeImage} from '../lib/painting.mjs';
 import {recipeValue,validateDeskMode} from './studio-recipe.mjs';
 import {referenceInputs} from './feature-images.mjs';
 import {orientedDimensions} from '../lib/images.mjs';
-import {agentOptions} from '../public/retouch-agent-options.js';
+import {agentOptions,AUTO_REVIEW_VERSION} from '../public/retouch-agent-options.js';
 import {PRESETS} from '../public/catalog.js';
 import {stepPicture} from '../public/workflow-pictures.js';
 import {agentSubjectMask} from './agent-mask.mjs';
@@ -26,8 +27,8 @@ export function deskRecipe(input){
   if(a.paint===true&&!['cos','anime'].includes(paintStyle))throw error('请选择二次元或 COS 质感厚涂。');
   const provider=a.referenceProvider??'xiaohongshu';
   if(!['xiaohongshu','douyin','commons','none'].includes(provider))throw error('请选择有效的参考图来源。');
-  const tasks=['portrait','color',...(a.paint===true?['paint']:[]),...(a.effects===true?['effects']:[])];
-  const opts=agentOptions({mode:'auto',provider:'auto',hardwarePolicy:'auto',tone,...(tone!=='none'?{toneMethod:'source-curve-v1'}:{}),sceneGuide:{character:a.character,work:a.work},tasks,...(a.paint===true&&a.paintScope!==undefined?{paintScope:a.paintScope}:{}),style:a.paint===true?paintStyle:'natural',paintLevel:a.paintLevel??2,effect:a.effect||'sparkles',autoSearch:provider!=='none',referenceProvider:provider==='none'?'xiaohongshu':provider,allowPublicFallback:false,quality:true,autoRepair:false,maxImageSteps:6,planningModel:input.model,generationModel:input.model});
+  const comprehensive=a.comprehensive!==false;const tasks=[...(comprehensive?['portrait','outfit','skin','shape','belly','clean','subject-color','background-color','color']:['portrait','color']),...(a.paint===true?['paint']:[]),...(a.effects===true?['effects']:[])];
+  const opts=agentOptions({... (comprehensive?{autoReviewVersion:AUTO_REVIEW_VERSION}:{}),goal:a.goal||'',mode:'auto',provider:'auto',hardwarePolicy:'auto',tone,...(tone!=='none'?{toneMethod:'source-curve-v1'}:{}),sceneGuide:{character:a.character,work:a.work},tasks,...(a.paint===true&&a.paintScope!==undefined?{paintScope:a.paintScope}:{}),style:a.paint===true?paintStyle:'natural',paintLevel:a.paintLevel??2,effect:a.effect||'sparkles',autoSearch:provider!=='none',referenceProvider:provider==='none'?'xiaohongshu':provider,allowPublicFallback:false,quality:true,autoRepair:false,maxImageSteps:comprehensive?8:6,planningModel:input.model,generationModel:input.model});
   return recipeValue({name:'全自动 · 场景精修',model:input.model,stages:[{type:'agent',name:'分析场景并自动精修',options:opts},finish]});
  }
  if(input.mode!=='semi')throw error('请选择全自动或半自动。');
@@ -78,11 +79,11 @@ export class AiDeskRuns{
   if(project.aiDesk.mode==='auto'){
    const child=steps.find(s=>s.type==='agent')?.child;
    if(child){const v=await this.agents.view(child);agent={id:child,current:v.current,referenceProvider:v.config.referenceProvider,sceneGuide:v.config.sceneGuide,
-     steps:v.steps.map(s=>({id:s.id,name:s.name,status:s.status,message:s.message,picture:s.imageOrigin,
+     steps:v.steps.map(s=>({id:s.id,name:s.name,status:s.status,skipped:s.output?.skipped===true,message:s.output?.reason||s.message,picture:s.imageOrigin,
       ...(s.id==='references'?{referenceSearch:{count:s.output?.references?.length||0,
        queries:(s.output?.queries||[]).slice(-16).map(({query,provider,status})=>({query,provider,status})),
        warnings:(s.output?.warnings||[]).slice(-4)}}:{})})),
-     submitted:v.budget.submitted};}
+     assessment:v.steps.find(s=>s.id==='inspect')?.output?.photoReview||[],plannedActions:(v.steps.find(s=>s.id==='plan')?.output?.plan?.actions||[]).map(({id,skip,reason,assessmentKeys})=>({id,skip,reason,assessmentKeys})),submitted:v.budget.submitted};}
   }
   const source=stepPicture(w,'source'),recordedOrigin=w.sourceOrigin||project.aiDesk.origin;
   return {id,mode:project.aiDesk.mode,source,origin:w.restoredBackup?source:recordedOrigin,recordedOrigin,name:photo.name,photoId:photo.id,workflowId:w.id,revision:w.revision,steps,agent,queue:project.queue.state,message:project.queue.message,busy,current:photo.workflowId===w.id,done:!pending,next:pending?.id||null,result:completed?.picture||null,previousReview:pending?w.deskReviews?.[pending.id]?.options||null:null};
@@ -143,7 +144,7 @@ export class AiDeskRuns{
     if(!estimate.found||estimate.requiresReview||!estimate.mask)throw error('主体边缘需要确认。请上传黑色保留主体的 PNG，或在本步明确关闭主体保护。');
     mask=await sharp(estimate.mask).flatten({background:'black'}).greyscale().negate().png().toBuffer();
    }else return null;
-   const m=await sharp(mask,{limitInputPixels:40000000}).metadata();
+   const m=await sharp(mask,{limitInputPixels:DESKTOP_PHOTO_PIXELS}).metadata();
    if(m.format!=='png'||Math.abs(m.width/m.height-shape.width/shape.height)>.025)throw error('蒙版长宽比需要与本步输入相同。');
    return (await this.workflows.putAsset(w.id,mask,'image/png')).id;
   };
@@ -154,7 +155,7 @@ export class AiDeskRuns{
   const refs=[];
   for(const ref of data){
    if(tool.referenceRole&&!['any',tool.referenceRole,'style','result-guide'].includes(ref.role))throw error('参考图用途与本步不一致。');
-   const bytes=await sharp(ref.bytes,{limitInputPixels:40000000}).rotate().resize({width:1600,height:1600,fit:'inside',withoutEnlargement:true}).png().toBuffer();
+   const bytes=await sharp(ref.bytes,{limitInputPixels:DESKTOP_PHOTO_PIXELS}).rotate().resize({width:1600,height:1600,fit:'inside',withoutEnlargement:true}).png().toBuffer();
    const asset=await this.workflows.putAsset(w.id,bytes,'image/png');refs.push({assetId:asset.id,title:ref.title,role:ref.role==='any'&&tool.referenceRole?tool.referenceRole:ref.role});
   }
   return {options,inputAsset:origin.assetId,inputOrigin:origin,maskAsset,targetMaskAsset,featureReferences:refs};

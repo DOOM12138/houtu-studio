@@ -1,7 +1,8 @@
-﻿import path from 'node:path';
+import path from 'node:path';
 import {mkdir,writeFile,readFile,stat,realpath,readdir,lstat,unlink} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
 import sharp from 'sharp';
+import {DESKTOP_PHOTO_PIXELS} from '../public/upload-limits.js';
 import {replaceFile} from '../lib/files.mjs';
 import {accountSnapshot} from './accounts.mjs';
 const HASH=/^[a-f0-9]{64}$/,UUID=/^[a-f0-9-]{36}$/;
@@ -80,7 +81,7 @@ export class ImageLibrary{
   const resolved=await realpath(file),relative=path.relative(await realpath(allowed),resolved);if(!relative||relative.startsWith('..')||path.isAbsolute(relative))throw Error('图片位置无效。');
   const info=await stat(resolved),key=digest(id+'|'+info.size+'|'+info.mtimeMs),target=path.join(this.thumbs,key+'.webp');try{await stat(target);return target;}catch(error){if(error.code!=='ENOENT')throw error;}
   if(this.clearingCache)throw Object.assign(Error('缩略图缓存正在清理，请稍后重试。'),{status:409});
-  if(!this.pendingThumbs.has(key)){const task=(async()=>{const temporary=target+'.'+randomUUID()+'.tmp';await sharp(resolved,{limitInputPixels:40000000}).rotate().resize({width:480,height:480,fit:'inside',withoutEnlargement:true}).webp({quality:75}).toFile(temporary);await replaceFile(temporary,target);return target;})().finally(()=>this.pendingThumbs.delete(key));this.pendingThumbs.set(key,task);}
+  if(!this.pendingThumbs.has(key)){const task=(async()=>{const temporary=target+'.'+randomUUID()+'.tmp';await sharp(resolved,{limitInputPixels:DESKTOP_PHOTO_PIXELS}).rotate().resize({width:480,height:480,fit:'inside',withoutEnlargement:true}).webp({quality:75}).toFile(temporary);await replaceFile(temporary,target);return target;})().finally(()=>this.pendingThumbs.delete(key));this.pendingThumbs.set(key,task);}
   return this.pendingThumbs.get(key);
  }
 }
