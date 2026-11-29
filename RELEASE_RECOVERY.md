@@ -4,6 +4,8 @@ Draft 只表示草稿。GitHub 自动附带的 Source code ZIP／tar.gz 不含�
 
 ## 历史草稿
 
+- **1.40.7**：实图完成后核对发现工作台仍读取照片最初流程，而非当前分支，进度与成片回显不一致。发布前主动停止，保留原标签及[中止记录](https://github.com/DOOM12138/houtu-studio/actions/runs/46232004182)，修复进入1.40.8；不把该候选记为安装交付完成。
+
 - **1.22.0**：Windows 打包无法加载 Authenticode 安全模块；[e026faf](https://github.com/DOOM12138/houtu-studio/commit/e026faf) 修复 PowerShell 模块路径继承，不降低签名检查，由1.22.1完成交付。
 - **1.23.0、1.23.1**：发布运行被取消，未形成公开安装包，直接取消原因尚无证据确认；已有1.23.2交付。原先仅有 Git 标签，现补为中止草稿档案，不伪造安装包或成功状态。
 - **1.29.0**：Android 沙箱拒绝硬链接，工作流复用素材失败。[9f9d9a1](https://github.com/DOOM12138/houtu-studio/commit/9f9d9a1) 为手机使用独占复制并保留内容校验；最终由 [1.29.2](https://github.com/DOOM12138/houtu-studio/releases/tag/v1.29.2) 完成交付。

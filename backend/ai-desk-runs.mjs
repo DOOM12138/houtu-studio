@@ -64,7 +64,8 @@ export class AiDeskRuns{
  async record(id){
   const project=await this.studio.get(id),photo=project.photos[0];
   if(!project.aiDesk||!photo)throw error('没有可打开的 AI 修图流程。',404);
-  const workflow=await this.workflows.get(photo.originalWorkflowId);
+  const workflow=await this.workflows.get(photo.workflowId);
+  if(workflow.kind!=='pipeline'||workflow.projectId!==project.id)throw error('当前照片的流程归属不一致。',409);
   validateDeskMode(project.aiDesk.mode,workflow.recipe);
   return {project,photo,workflow};
  }

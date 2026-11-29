@@ -145,3 +145,12 @@ test('scene desk selects an explicit source-curve profile for dark and bright lo
  assert.equal(deskRecipe({mode:'auto'}).stages[0].options.toneMethod,undefined);
  assert.throws(()=>deskRecipe({mode:'auto',auto:{tone:'invalid'}}),/暗调或亮调/);
 });
+
+test('auto desk follows the active branch after generation and restart, and rejects stale confirmations',async t=>{
+ const f=await deskFixture();t.after(()=>f.close());const run=await f.ok('/api/studio/ai-runs',{mode:'auto',auto:{referenceProvider:'none'},source:await f.source({width:640,height:960}),requestKey:randomUUID(),model:'test-model'});
+ await f.ok('/api/studio/ai-runs/'+run.id+'/next',{workflowId:run.workflowId,step:run.next,revision:run.revision});const initial=await f.wait(run.id);assert.equal(initial.done,true,initial.message);
+ const old=await f.ok('/api/retouch-agents/'+initial.agent.id),branch=await f.ok('/api/retouch-agents/'+old.id+'/branch',{revision:old.revision,step:'person',mode:'auto',requestKey:randomUUID()});
+ const stale=await f.raw('/api/studio/ai-runs/'+run.id+'/next',{workflowId:initial.workflowId,step:'stage1',revision:initial.revision});assert.equal(stale.status,409);
+ const done=await f.wait(run.id);assert.equal(done.done,true,done.message);assert.equal(done.workflowId,branch.parentWorkflowId);assert.equal(done.agent.id,branch.childWorkflowId);assert.equal(done.agent.current,true);assert.equal(done.current,true);assert.ok(done.result);assert.equal(done.recordedOrigin.assetId,initial.recordedOrigin.assetId);
+ const images=f.bridge.images.length;await f.restart();const reopened=await f.ok('/api/studio/ai-runs/'+run.id);assert.equal(reopened.done,true);assert.equal(reopened.workflowId,branch.parentWorkflowId);assert.equal(reopened.result.assetId,done.result.assetId);assert.equal(f.bridge.images.length,images);
+});
