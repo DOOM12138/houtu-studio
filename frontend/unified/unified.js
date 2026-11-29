@@ -394,7 +394,7 @@ function requestPixels(){
   const serial=++renderSerial,p=currentPhoto(),data=activeMedia;if(!p||!data)return;
   const state=visibleEdits();
   if(boundBase!==refKey(state.base||p.origin)){void loadEffective(p,state);return;}
-  if(!hasPixelChanges(state)){queuedRender=null;data.result=data.proxy;paintCanvas();status(ui.previewId===null?'本机草稿':'历史预览');return;}
+  if(!hasPixelChanges(state)){queuedRender=null;data.result=data.img;paintCanvas();status(ui.previewId===null?'本机草稿':'历史预览');return;}
   queuedRender={serial,p,data,state};status('更新预览…');pumpRender();
 }
 async function pumpRender(){
@@ -428,6 +428,31 @@ function geometry(){
   const w=p.width*fit*p.viewport.zoom,h=p.height*fit*p.viewport.zoom;
   return {vw,vh,w,h,x:(vw-w)/2+p.viewport.panX*w,y:(vh-h)/2+p.viewport.panY*h};
 }
+// Cache one native-resolution edited view; stale replies never replace newer edits.
+let detailTimer,detailBusy=false,detailCache=null,detailFailure='';
+function detailSource(state,g){
+ const p=currentPhoto(),data=activeMedia,key=p.id+':'+renderSerial;
+ if(detailCache?.key===key)return detailCache.canvas;
+ if((data.img.naturalWidth<=data.proxy.width&&data.img.naturalHeight<=data.proxy.height)||(g.w<=data.proxy.width&&g.h<=data.proxy.height))return data.result;
+ clearTimeout(detailTimer);
+ if(!detailBusy&&detailFailure!==key)detailTimer=setTimeout(()=>void renderDetail(p,data,structuredClone(state),key),180);
+ return data.result;
+}
+async function renderDetail(p,data,state,key){
+ if(ui.active!==p.id||activeMedia!==data||key!==p.id+':'+renderSerial)return;
+ detailBusy=true;
+ try{
+  const canvas=document.createElement('canvas');canvas.width=data.img.naturalWidth;canvas.height=data.img.naturalHeight;
+  const c=canvas.getContext('2d',{willReadFrequently:true});c.drawImage(data.img,0,0);
+  const raw=c.getImageData(0,0,canvas.width,canvas.height);
+  const reply=await askWorker({kind:'export',key:p.id,width:canvas.width,height:canvas.height,data:raw.data,edits:state},[raw.data.buffer]);
+  if(ui.active!==p.id||activeMedia!==data||key!==p.id+':'+renderSerial)return;
+  c.putImageData(new ImageData(reply.pixels,canvas.width,canvas.height),0,0);
+  detailCache={key,canvas};
+ }catch(error){detailFailure=key;announce('原尺寸细节计算失败：'+error.message);}
+ finally{detailBusy=false;paintCanvas();}
+}
+function maximumZoom(){const p=currentPhoto(),g=geometry();return p&&g?Math.max(8,2*p.width/(g.w/p.viewport.zoom)):8;}
 function paintCanvas(){
   const vw=surface.clientWidth,vh=surface.clientHeight;if(!vw||!vh)return;
   const dpr=Math.min(2,devicePixelRatio||1),pw=Math.max(1,Math.round(vw*dpr)),ph=Math.max(1,Math.round(vh*dpr));
@@ -436,8 +461,8 @@ function paintCanvas(){
   const g=geometry();ui.fit=g;if(!g)return;
   const {x,y,w,h}=g,s=visibleEdits(),original=ui.original||ui.holdOriginal;
   ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
-  const drawOriginal=()=>{const src=rootMedia?.proxy||activeMedia.proxy,scale=Math.min(w/src.width,h/src.height);ctx.fillStyle='#282a2c';ctx.fillRect(x,y,w,h);ctx.drawImage(src,x+(w-src.width*scale)/2,y+(h-src.height*scale)/2,src.width*scale,src.height*scale);};
-  if(original)drawOriginal();else ctx.drawImage(activeMedia.result,x,y,w,h);
+  const drawOriginal=()=>{const src=rootMedia?.img||activeMedia.img,scale=Math.min(w/src.width,h/src.height);ctx.fillStyle='#282a2c';ctx.fillRect(x,y,w,h);ctx.drawImage(src,x+(w-src.width*scale)/2,y+(h-src.height*scale)/2,src.width*scale,src.height*scale);};
+  if(original)drawOriginal();else {const source=hasPixelChanges(s)?detailSource(s,g):activeMedia.img;ctx.drawImage(source,x,y,w,h);}
   if(!original)caption(ctx,s.caption,x,y,w,h);
   const split=vw*ui.split/100;
   if(ui.compare&&!original){
@@ -480,7 +505,7 @@ function limitPan(p,g){
 function zoomAround(point,factor,start=geometry()){
   const p=currentPhoto();if(!start||!p)return;
   const u=(point.x-start.x)/start.w,v=(point.y-start.y)/start.h;
-  p.viewport.zoom=bound(p.viewport.zoom*factor,.3,8);const g=geometry();
+  p.viewport.zoom=bound(p.viewport.zoom*factor,.3,maximumZoom());const g=geometry();
   p.viewport.panX=(point.x-u*g.w-(g.vw-g.w)/2)/g.w;p.viewport.panY=(point.y-v*g.h-(g.vh-g.h)/2)/g.h;
   limitPan(p,g);updateViewport();
 }
@@ -546,6 +571,7 @@ function settleCanvasInput(){
 }
 surface.addEventListener('pointerleave',()=>{brushCursor=null;if(ui.editing==='brush')paintCanvas();});
 $('pan').onclick=()=>{setTool('pan');renderPanel();};$('smaller').onclick=()=>centerZoom(1/1.3);$('larger').onclick=()=>centerZoom(1.3);
+$('nativeZoom').onclick=()=>{const p=currentPhoto(),g=geometry();if(p&&g){p.viewport.zoom=p.width/(g.w/p.viewport.zoom);p.viewport.panX=p.viewport.panY=0;updateViewport();}};
 $('fit').onclick=()=>{if(currentPhoto()){currentPhoto().viewport={zoom:1,panX:0,panY:0};updateViewport();}};
 $('compare').onclick=()=>{ui.compare=!ui.compare;ui.original=false;updateChrome();paintCanvas();};
 $('original').onclick=()=>{ui.original=!ui.original;updateChrome();paintCanvas();};

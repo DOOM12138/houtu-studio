@@ -127,7 +127,7 @@ export function createAiDesk(host){
  }
  function newestPicture(run){
   if(run.mode==='auto'&&!run.done){
-   const latest=run.agent?.steps.findLast(s=>s.status==='done'&&s.picture&&['clean','person','color','effects','deliver','repair','upscale'].includes(s.id));
+   const latest=run.agent?.steps.findLast(s=>s.status==='done'&&s.picture&&['clean','shape','belly','outfit','skin','person','subject-color','background-color','color','effects','deliver','repair','upscale'].includes(s.id));
    if(latest)return latest.picture;
   }
   return run.result;
@@ -241,8 +241,10 @@ export function createAiDesk(host){
    group.append(button('打开 '+referenceSources[provider],event=>openPlatform(provider,event.currentTarget)));
  }
  function automatic(){
-  dataArea.append(el('h3','按场景自动精修'),el('p','分析场景、寻找参考、修人物、调色并检查成片。'));
+  dataArea.append(el('h3','按场景自动精修'),el('p','逐项检查四肢、腰腹、衣褶、肤色与主体背景，再按需要精修和调色。'));
   const p=draft.auto;
+  check('全面分析身材、衣褶、肤色与主体背景',p.comprehensive!==false,v=>{p.comprehensive=v;persist();},dataArea).id='desk-auto-comprehensive';
+  const preference=el('label','本次精修偏好','desk-field'),goal=el('textarea');goal.id='desk-auto-goal';goal.maxLength=1000;goal.value=p.goal||'';goal.placeholder='例如轻柔瘦腿、收腹、整理衣褶；保留自然比例';goal.setAttribute('aria-label','本次精修偏好');goal.oninput=()=>{p.goal=goal.value;persist();};preference.append(goal);dataArea.append(preference);
   referenceSettings(dataArea,p);
   select('全自动影调',[['none','沿用原图'],['dark','暗调'],['bright','亮调']],p.tone,value=>{p.tone=value;persist();},dataArea).id='desk-auto-tone';
   check('加入厚涂',p.paint,v=>{p.paint=v;persist();render();},dataArea).id='desk-auto-paint';
@@ -301,13 +303,14 @@ export function createAiDesk(host){
    const steps=run.agent?.steps||run.steps;const list=el('ol',undefined,'desk-progress');
    for(const s of steps){
     const li=el('li'),label=el('span',s.name,'step-label');li.dataset.deskStep=s.id;if(s.id===run.next||s.status==='running')li.setAttribute('aria-current','step');
-    li.append(label,el('small',s.skipped?'已跳过':statuses[s.status]||s.status));if(s.picture&&s.status==='done'){const b=button('查看',()=>{inspected[mode]=run.id;picture(s.picture,true);tell('正在查看「'+s.name+'」');render();});b.setAttribute('aria-label','查看'+s.name);li.append(b);}
+    li.append(label,el('small',s.skipped?'已跳过':statuses[s.status]||s.status));const note=run.agent?.plannedActions?.find(a=>a.id===s.id);if(note?.reason)li.append(el('p',note.reason));if(s.picture&&s.status==='done'){const b=button('查看',()=>{inspected[mode]=run.id;picture(s.picture,true);tell('正在查看「'+s.name+'」');render();});b.setAttribute('aria-label','查看'+s.name);li.append(b);}
     if(s.child&&['error','interrupted'].includes(s.status)){const link=el('a','处理此步');link.href='/workflows/?id='+s.child;li.append(link);}
     list.append(li);
    }
    const edits=run.steps.filter(s=>s.type==='retouch');
    if(edits.length){const done=edits.filter(s=>s.status==='done').length;progress.append(el('p','已完成 '+done+' / '+edits.length+' 项修图'));}
    if(steps.length>5){const more=details('查看全部 '+steps.length+' 个步骤',progress);more.open=!!draft.expandedProgress;more.ontoggle=()=>{draft.expandedProgress=more.open;};more.append(list);}else progress.append(list);
+   if(run.agent?.assessment?.length){const assessment=details('逐项分析与处理理由',progress),labels={face:'面部',skin:'肤色',arms:'手臂',legs:'腿部',belly:'腰腹',outfit:'衣褶','subject-light':'主体光色','background-light':'背景光色','background-clutter':'背景干扰'};for(const item of run.agent.assessment)assessment.append(el('p',(labels[item.key]||item.key)+' · '+({edit:'需要修整',keep:'保持原样',uncertain:'暂不修改'}[item.decision]||item.decision)+'：'+item.evidence+(item.decision==='edit'?'；'+item.suggestion:'')));}
    showReferenceSearch(run,progress);
    if(next?.operation&&!run.busy){
     const configBox=el('div');progress.append(configBox);configBox.append(el('h3','下一步 · '+next.name));
@@ -342,7 +345,7 @@ export function createAiDesk(host){
    const source=host.pinDisplayed?await host.pinDisplayed():adopted||await host.pin();
    if(!guard())return;
    if(!boundKey)boundKey=keyFor(source);
-   const intent={mode,source,name:host.state().name,model:host.state().model||models.image,operations:[...draft.operations],auto:{...(draft.auto.tone!=="none"?{tone:draft.auto.tone}:{}),paint:draft.auto.paint,effects:draft.auto.effects,paintLevel:draft.auto.paintLevel,paintStyle:draft.auto.paintStyle,...(draft.auto.paint&&draft.auto.paintScope==='full-body'?{paintScope:'full-body'}:{}),effect:draft.auto.effect,referenceProvider:draft.auto.referenceProvider,character:draft.auto.referenceProvider==='none'?'':draft.auto.character?.trim(),work:draft.auto.referenceProvider==='none'?'':draft.auto.work?.trim()}};
+   const intent={mode,source,name:host.state().name,model:host.state().model||models.image,operations:[...draft.operations],auto:{comprehensive:draft.auto.comprehensive!==false,goal:draft.auto.goal||'',...(draft.auto.tone!=="none"?{tone:draft.auto.tone}:{}),paint:draft.auto.paint,effects:draft.auto.effects,paintLevel:draft.auto.paintLevel,paintStyle:draft.auto.paintStyle,...(draft.auto.paint&&draft.auto.paintScope==='full-body'?{paintScope:'full-body'}:{}),effect:draft.auto.effect,referenceProvider:draft.auto.referenceProvider,character:draft.auto.referenceProvider==='none'?'':draft.auto.character?.trim(),work:draft.auto.referenceProvider==='none'?'':draft.auto.work?.trim()}};
    const signature=JSON.stringify(intent);
    const previous=pendingPreparations[mode];
    if(previous&&previous.signature!==signature)throw Error('上次准备回执未知，请先恢复原设置或打开工作流。');
