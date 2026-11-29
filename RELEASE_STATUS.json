@@ -1,20 +1,126 @@
 {
   "schema": "houtu-release-status",
   "version": 1,
-  "checkedAt": "2026-11-27T11:10:23.291Z",
+  "checkedAt": "2026-11-29T06:41:10.159Z",
   "repository": "DOOM12138/houtu-studio",
-  "latestVerified": "v1.40.5",
+  "latestVerified": "v1.40.8",
   "scope": "Release publication, available workflow attempts, artifact inventory and supplied checksum lists against GitHub asset digests. Historical binaries were not all reinstalled; real AI quality and ARM physical-device coverage remain separately recorded.",
   "counts": {
-    "applications": 46,
-    "published": 35,
-    "failedOrStopped": 11,
+    "applications": 49,
+    "published": 37,
+    "failedOrStopped": 12,
     "recovered": 5,
     "knownIssues": 4,
     "historicalSourceTags": 6,
     "dependencyReleases": 1
   },
   "applications": [
+    {
+      "tag": "v1.40.8",
+      "status": "published",
+      "label": "发布成功",
+      "draft": false,
+      "publishedAt": "2026-11-29T06:39:44Z",
+      "releaseUrl": "https://github.com/DOOM12138/houtu-studio/releases/tag/v1.40.8",
+      "assetCount": 5,
+      "assets": [
+        {
+          "name": "houtu-studio-1.40.8-Android-arm64-v8a.apk",
+          "bytes": 205747231,
+          "digest": "sha256:48531508bdddfc33667ff062012fa7f79ee9c358fec14c19fa1c8786749dac98"
+        },
+        {
+          "name": "houtu-studio-1.40.8-Android-x86_64.apk",
+          "bytes": 213361683,
+          "digest": "sha256:1d683ed126435bb4d39e93501a038b7752274e16c8161aaccdbb597468a61466"
+        },
+        {
+          "name": "houtu-studio-1.40.8-SHA256.txt",
+          "bytes": 423,
+          "digest": "sha256:68e5a0054d353f11a1428487c42a9c3acae8c8dc3536ba1b309aadb4bd1235db"
+        },
+        {
+          "name": "houtu-studio-1.40.8-Windows-x64-Setup.exe",
+          "bytes": 186534656,
+          "digest": "sha256:fcbf78708d8d24bdfb6b20ac9420709cf2ddddb0aaad3653402bd51d86810325"
+        },
+        {
+          "name": "houtu-studio-1.40.8-Windows-x64.zip",
+          "bytes": 268311295,
+          "digest": "sha256:3a0ab391cd379bdc05a0ab0380f5bec1fedc2f55f37ef254a2aeba07b5a2fa43"
+        }
+      ],
+      "checksum": "matched-server-digests",
+      "workflow": {
+        "runId": 46232843874,
+        "latestAttempt": 1,
+        "latestConclusion": "success",
+        "url": "https://github.com/DOOM12138/houtu-studio/actions/runs/46232843874"
+      },
+      "note": "409项本机回归通过；DSC_2911单张实图的瘦腿、衣褶整理、肤色统一与成片检查通过。Windows实际安装与原生宿主、Android模拟器验收通过；不代表多场景或ARM真机AI效果已验收。"
+    },
+    {
+      "tag": "v1.40.7",
+      "status": "stopped",
+      "label": "发布中止·已被替代",
+      "draft": true,
+      "publishedAt": null,
+      "releaseUrl": "https://github.com/DOOM12138/houtu-studio/releases/tag/untagged-4407fcf4ae5c5d52f9d7",
+      "assetCount": 0,
+      "assets": [],
+      "checksum": "no-assets",
+      "workflow": {
+        "runId": 46232004182,
+        "latestAttempt": 1,
+        "latestConclusion": "cancelled",
+        "url": "https://github.com/DOOM12138/houtu-studio/actions/runs/46232004182"
+      },
+      "note": "发布前发现工作台仍读取原始流程进度，主动中止；由v1.40.8修复交付，未公开分发附件。"
+    },
+    {
+      "tag": "v1.40.6",
+      "status": "published",
+      "label": "发布成功",
+      "draft": false,
+      "publishedAt": "2026-11-29T04:29:43Z",
+      "releaseUrl": "https://github.com/DOOM12138/houtu-studio/releases/tag/v1.40.6",
+      "assetCount": 5,
+      "assets": [
+        {
+          "name": "houtu-studio-1.40.6-Android-arm64-v8a.apk",
+          "bytes": 205743135,
+          "digest": "sha256:e4ad687ea8db96a738a431af4e4088b8690a6563f4f2692bf509c168e9237edf"
+        },
+        {
+          "name": "houtu-studio-1.40.6-Android-x86_64.apk",
+          "bytes": 213353491,
+          "digest": "sha256:ba39688f2b4e74656225875eb595029f7b14e05691360583301f810a7e12f8bd"
+        },
+        {
+          "name": "houtu-studio-1.40.6-SHA256.txt",
+          "bytes": 423,
+          "digest": "sha256:480c9eb6e4425cdef488a1b01b2d8eb440c46387189a774261e10a44323f998e"
+        },
+        {
+          "name": "houtu-studio-1.40.6-Windows-x64-Setup.exe",
+          "bytes": 186509330,
+          "digest": "sha256:7f130fd5f4c177034b73e63f3a3ed1649286c8ee5d7722189a5f073758e631c6"
+        },
+        {
+          "name": "houtu-studio-1.40.6-Windows-x64.zip",
+          "bytes": 268306990,
+          "digest": "sha256:160bfc827272fdf1d8abb1a19efbd6a7c39f554dad771d2e14c51a1207cd8926"
+        }
+      ],
+      "checksum": "matched-server-digests",
+      "workflow": {
+        "runId": 46223413586,
+        "latestAttempt": 1,
+        "latestConclusion": "success",
+        "url": "https://github.com/DOOM12138/houtu-studio/actions/runs/46223413586"
+      },
+      "note": "5个附件已核对SHA256清单与服务器摘要；高像素导入、大体积派生图保存和原尺寸查看修复。"
+    },
     {
       "tag": "v1.40.5",
       "status": "recovered",
