@@ -1,0 +1,7 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {validateCloudMask} from '../backend/agent-cloud.mjs';
+const minor={aligned:true,complete:false,backgroundExcluded:true,edgesAcceptable:false,confidence:.91,coreComplete:true,majorEdgeDefects:false,minorDetailGapsOnly:true,minorGapTypes:['hair-tip','thin-headpiece'],summary:'Only fine hair tips and a thin headpiece ring have isolated gaps.'};
+test('only verified minor hair and headpiece gaps can pass with a recorded tolerance',()=>{const review=validateCloudMask(minor);assert.equal(review.pass,true);assert.equal(review.toleranceApplied,true);assert.equal(review.complete,false);assert.equal(review.edgesAcceptable,false);});
+test('misalignment, background leaks, missing main regions and major edges still fail',()=>{for(const change of [{aligned:false},{backgroundExcluded:false},{coreComplete:false},{majorEdgeDefects:true},{minorGapTypes:['other']},{minorGapTypes:[]},{confidence:.84},{minorDetailGapsOnly:false}])assert.equal(validateCloudMask({...minor,...change}).pass,false,JSON.stringify(change));});
+test('legacy failed checks and unsupported claims never receive implicit tolerance',()=>{const {coreComplete,majorEdgeDefects,minorDetailGapsOnly,minorGapTypes,...legacy}=minor;assert.equal(validateCloudMask(legacy).pass,false);assert.equal(validateCloudMask({...legacy,complete:true,edgesAcceptable:true}).pass,true);assert.equal(validateCloudMask({...legacy,complete:true,edgesAcceptable:true,majorEdgeDefects:true}).pass,false);});

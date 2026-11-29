@@ -32,7 +32,7 @@ class Bridge extends EventEmitter{
   return {pass:true,severity:'minor',summary:'测试对照通过',checks:['scope','identity','lighting','seams','color',...(prompt.includes('texture为必检项')?['texture']:[])].map(key=>({key,pass:true,note:'fixture'})),repairable:false,repairStage:null,repairPrompt:''};
  }
  async begin(job,prompt,file,context,referenceFiles=[]){job.threadId='fixture-'+job.id;job.turnId='turn';this.images.push({prompt,refCount:referenceFiles.length});let result=output;
-  if(prompt.includes('仅生成原图主体的像素级黑白保护蒙版'))result=await sharp({create:{width:96,height:128,channels:3,background:'black'}}).composite([{input:await picture('#ffffff',46,80),left:24,top:24}]).png().toBuffer();
+  if((prompt.includes('仅生成原图主体的像素级黑白保护蒙版')||prompt.includes('二值分割标签图')))result=await sharp({create:{width:96,height:128,channels:3,background:'black'}}).composite([{input:await picture('#ffffff',46,80),left:24,top:24}]).png().toBuffer();
   setTimeout(()=>{this.emit('notification','item/completed',{threadId:job.threadId,item:{type:'imageGeneration',status:'completed',result:result.toString('base64')}});this.emit('notification','turn/completed',{threadId:job.threadId,turn:{status:'completed'}});},15);
  }
 }

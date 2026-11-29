@@ -17,8 +17,8 @@ test('all existing operations remain selectable and the queue preserves order wi
  assert.equal(selected.stages[0].options.style,'anime');
  assert.equal(selected.stages[0].options.paintLevel,4);
  assert.throws(()=>deskRecipe({mode:'auto',auto:{paint:true,paintStyle:'photo'}}));
- const auto=deskRecipe({mode:'auto',auto:{paint:false,effects:false}});assert.deepEqual(auto.stages[0].options.tasks,['portrait','color']);
- assert.deepEqual(deskRecipe({mode:'auto',auto:{paint:true,effects:true}}).stages[0].options.tasks,['portrait','color','paint','effects']);
+ const auto=deskRecipe({mode:'auto',auto:{paint:false,effects:false}});assert.deepEqual(auto.stages[0].options.tasks,['portrait','outfit','skin','shape','belly','clean','subject-color','background-color','color']);assert.ok(auto.stages[0].options.autoReviewVersion);assert.deepEqual(deskRecipe({mode:'auto',auto:{comprehensive:false}}).stages[0].options.tasks,['portrait','color']);
+ assert.ok(deskRecipe({mode:'auto',auto:{paint:true,effects:true}}).stages[0].options.tasks.includes('paint'));assert.ok(deskRecipe({mode:'auto',auto:{paint:true,effects:true}}).stages[0].options.tasks.includes('effects'));
 });
 
 test('a confirmed tool runs once, pauses, survives restart, chains exact inputs and locally finishes without another AI call',async t=>{
@@ -44,7 +44,7 @@ test('full auto runs scene analysis, selected edits and delivery on the server w
  const f=await deskFixture();t.after(()=>f.close());const source=await f.source(),v=await f.ok('/api/studio/ai-runs',{mode:'auto',auto:{},requestKey:randomUUID(),source,model:'test-model'});assert.equal(f.bridge.images.length,0);assert.equal(f.bridge.reads.length,0);
  await f.ok('/api/studio/ai-runs/'+v.id+'/next',{workflowId:v.workflowId,step:v.next,revision:v.revision});
  await new Promise(r=>setTimeout(r,220));const done=await f.wait(v.id);assert.ok(done.done,done.message);
- assert.deepEqual(done.agent.steps.map(s=>s.id),['source','inspect','references','plan','subject','person','color','check','deliver']);
+ assert.deepEqual(done.agent.steps.map(s=>s.id),['source','inspect','references','plan','subject','clean','shape','belly','outfit','skin','person','subject-color','background-color','color','check','deliver']);
  assert.equal(f.bridge.images.length,2);assert.equal(done.result.stepId,'deliver');
 });
 
