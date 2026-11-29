@@ -3,7 +3,9 @@ import {normalizeModel} from './model-options.js';
 import {sceneGuideOptions} from './scene-guide.js';
 export const socialReferenceProvider = provider => ['xiaohongshu','douyin'].includes(provider);
 export const strictSocialReferences = config => socialReferenceProvider(config.referenceProvider) && config.allowPublicFallback === false;
-export const AUTO_REVIEW_VERSION='auto-photo-review-2026-11-27-v1';
+export const LEGACY_AUTO_REVIEW_VERSION='auto-photo-review-2026-11-27-v1';
+export const AUTO_REVIEW_VERSION='auto-photo-review-2026-11-29-v2';
+export const isAutoReviewVersion=version=>[LEGACY_AUTO_REVIEW_VERSION,AUTO_REVIEW_VERSION].includes(version);
 export const AGENT_VERSION='retouch-agent-v1';
 export const AGENT_LONG_SHOT_REVISION='agent-prompts-2026-11-27-r3';
 export const AGENT_TEXTURE_REVISION='agent-prompts-2026-11-27-r4';
@@ -22,7 +24,7 @@ const allowed=new Set([...AGENT_TASKS.map(([id])=>id),...internalTasks]);
 export function agentOptions(input={}){
  if(!input||typeof input!=='object'||Array.isArray(input))throw Error('修图Agent设置无效。');
  const mode=input.mode||'auto',provider=input.provider||'auto';if(!['auto','semi','manual'].includes(mode)||!['auto','local','chatgpt'].includes(provider))throw Error('请选择全自动、半自动或手动，以及调度方式。');
- if(input.autoReviewVersion!==undefined&&input.autoReviewVersion!==AUTO_REVIEW_VERSION)throw Error('全面分析版本无效。');
+ if(input.autoReviewVersion!==undefined&&!isAutoReviewVersion(input.autoReviewVersion))throw Error('全面分析版本无效。');
  const tasks=[...new Set(input.tasks||[])];if(!input.autoReviewVersion&&tasks.some(t=>internalTasks.includes(t)))throw Error('这些功能需要全面分析流程。');if(tasks.some(id=>!allowed.has(id)))throw Error('Agent包含未支持的勾选功能。');
  const paint=tasks.includes('paint'),style=input.style||(paint?'cos':'natural');if(!['natural','photo','cos','anime'].includes(style)||paint&&!['cos','anime'].includes(style)||!paint&&['cos','anime'].includes(style))throw Error('厚涂勾选与画风不一致。');
  const paintLevel=Number(input.paintLevel??2),bellyLevel=Number(input.bellyLevel??2),maxImageSteps=Number(input.maxImageSteps??6);if(!Number.isInteger(paintLevel)||paintLevel<1||paintLevel>10||!Number.isInteger(bellyLevel)||bellyLevel<1||bellyLevel>10||!Number.isInteger(maxImageSteps)||maxImageSteps<1||maxImageSteps>8)throw Error('厚涂／瘦腹程度为1–10，跑图上限为1–8。');
@@ -39,7 +41,7 @@ export function agentOptions(input={}){
  return {version:AGENT_VERSION,...(input.autoReviewVersion?{autoReviewVersion:input.autoReviewVersion}:{}),...(toneMethod?{toneMethod}:{}),...(paintScope==='full-body'?{paintScope}:{}),...(promptRevision?{promptRevision}:{}),mode,provider,...hardware,...(input.sceneGuide==null?{}:{sceneGuide:sceneGuideOptions(input.sceneGuide)}),tasks,style,paintLevel:agentPaintLevel({paintLevel,promptRevision}),bellyLevel,tone,effect,goal:String(input.goal||'').trim().slice(0,2000),planningModel:normalizeModel(input.planningModel),generationModel:normalizeModel(input.generationModel),autoSearch:input.autoSearch!==false,referenceProvider:['commons','xiaohongshu','douyin'].includes(input.referenceProvider)?input.referenceProvider:'commons',allowPublicFallback:input.allowPublicFallback!==false,materialFallback:input.materialFallback==='pause'?'pause':'original',referenceCount:Math.max(1,Math.min(5,Math.round(Number(input.referenceCount)||5))),quality,autoRepair:repair,maxImageSteps};
 }
 export function agentActions(config){
- const tasks=new Set(config.tasks),ids=[];if(config.autoReviewVersion===AUTO_REVIEW_VERSION)return ['clean','shape','belly','outfit','skin','person','subject-color','background-color','color','effects','upscale'].filter(id=>id==='person'?tasks.has('portrait')||tasks.has('paint'):tasks.has(id));if(tasks.has('clean'))ids.push('clean');if(PERSON_TASKS.some(id=>tasks.has(id)))ids.push('person');for(const id of ['belly','small','large','figure','color','effects','upscale'])if(tasks.has(id))ids.push(id);return ids;
+ const tasks=new Set(config.tasks),ids=[];if(isAutoReviewVersion(config.autoReviewVersion))return ['clean','shape','belly','outfit','skin','person','subject-color','background-color','color','effects','upscale'].filter(id=>id==='person'?tasks.has('portrait')||tasks.has('paint'):tasks.has(id));if(tasks.has('clean'))ids.push('clean');if(PERSON_TASKS.some(id=>tasks.has(id)))ids.push('person');for(const id of ['belly','small','large','figure','color','effects','upscale'])if(tasks.has(id))ids.push(id);return ids;
 }
 export const imageAction=id=>['clean','person','belly','shape','outfit','skin','small','large','figure','repair'].includes(id);
 export function agentSteps(config){

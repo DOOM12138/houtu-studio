@@ -77,7 +77,7 @@ try{
  const submitted=(await fullBodyRequest).postDataJSON();assert.equal(submitted.auto.paintScope,'full-body');assert.equal(submitted.auto.comprehensive,true);assert.equal(submitted.auto.goal,'轻柔瘦腿并整理衣褶');
  await page.waitForFunction(()=>document.querySelector('[data-desk-step=deliver]')?.textContent.includes('已完成'),null,{timeout:30000});
  await page.waitForFunction(async()=>{const id=new URL(location.href).searchParams.get('deskRun');return id&&(await(await fetch('/api/studio/ai-runs/'+id)).json()).done;},null,{timeout:30000});
- const ai=await read('/api/studio/ai-runs/'+new URL(page.url()).searchParams.get('deskRun'));assert.equal(ai.mode,'auto');assert.equal(ai.agent.referenceProvider,'douyin');assert.equal(ai.agent.sceneGuide.character,'影宝');assert.equal(ai.agent.sceneGuide.work,'原神');assert.equal(ai.origin.assetId,v.result.assetId);assert.ok(ai.done);assert.equal(f.bridge.images.length,4);
+ const ai=await read('/api/studio/ai-runs/'+new URL(page.url()).searchParams.get('deskRun'));assert.equal(ai.mode,'auto');assert.equal(ai.agent.referenceProvider,'douyin');assert.equal(ai.agent.sceneGuide.character,'影宝');assert.equal(ai.agent.sceneGuide.work,'原神');assert.equal(ai.origin.assetId,v.result.assetId);assert.ok(ai.done);assert.match(await page.locator('.ai-mode-desk').textContent(),/整体比例与姿态/);assert.equal(f.bridge.images.length,4);
  // The update notice must not add a grid row or resize the photo.
  const box=await page.locator('#mat').boundingBox(),currentVersion=(await read('/api/health')).version;
  await page.route('**/api/updates/status',route=>route.fulfill({json:{currentVersion,available:true,latest:{version:'9.9.1'}}}));

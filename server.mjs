@@ -40,6 +40,7 @@ import { stat, unlink } from 'node:fs/promises';
 import { CodexBridge } from './lib/codex.mjs';
 import { DEFAULT_PROMPT, paintingPrompt, decodeImage, normalizeEditOptions } from './lib/painting.mjs';
 import {imageGenerationInput} from './lib/image-generation-input.mjs';
+import {recordGenerationFailure,generationFailureMessage} from './lib/generation-failure.mjs';
 import { prepareEditImage, finishEditImage, applyProtectionMask, orientedDimensions } from './lib/images.mjs';
 import {TargetVision,applyTargetRetention,normalizedTargetMask,TARGET_POLICY_VERSION} from './backend/target-vision.mjs';
 import {TARGET_POLICIES,matchRepairBoundary,targetBlendOptions} from './public/target-policy.js';
@@ -68,7 +69,7 @@ import {useProjectEnvironment} from './lib/project-env.mjs';
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 useProjectEnvironment(ROOT);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.svg': 'image/svg+xml' };
-const publicJob = j => ({ requestKey:j.requestKey||null,pipelineParentId:j.pipelineParentId||null,id: j.id, status: j.status, account:accountSnapshot(j.account), model:j.model||null, resolvedModel:j.resolvedModel||null, strength: j.strength, paintLevel: normalizePaintLevel(j.paintLevel,j.strength), prompt: j.prompt, preserve: j.preserve,
+const publicJob = j => ({ generationFailure:j.generationFailure||null,requestKey:j.requestKey||null,pipelineParentId:j.pipelineParentId||null,id: j.id, status: j.status, account:accountSnapshot(j.account), model:j.model||null, resolvedModel:j.resolvedModel||null, strength: j.strength, paintLevel: normalizePaintLevel(j.paintLevel,j.strength), prompt: j.prompt, preserve: j.preserve,
   operation: j.operation || 'full-body', style: j.style || 'anime', areas: j.areas, selection: j.selection || null,
   parentId: j.parentId || null, imageWidth: j.imageWidth, imageHeight: j.imageHeight,
   promptMode: j.promptMode || 'guided',
@@ -194,8 +195,7 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
 
   const storeOutput = async (job, item) => {
     const runId=job.runId;
-    if (item.failure || item.status === 'failed') throw new Error(item.failure?.type === 'usageLimitExceeded'
-      ? '当前账号的图片额度已用完，请等待额度恢复。' : '图片生成未成功，请稍后重试。');
+    if (item.failure || item.status === 'failed') {const failure=await recordGenerationFailure(workflows,job,item);if(!failure)throw Error('这次执行已过期。');throw Error(generationFailureMessage(failure));}
     let bytes;
     if (item.savedPath) {
       const source = await realpath(item.savedPath);
