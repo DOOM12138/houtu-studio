@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import {agentOptions,AGENT_PROMPT_REVISION,AGENT_LOCAL_PAINT_REVISION} from '../public/retouch-agent-options.js';
+import {agentOptions,AGENT_PROMPT_REVISION,AGENT_LOCAL_PAINT_REVISION,AGENT_LEGACY_LOCAL_PAINT_REVISION} from '../public/retouch-agent-options.js';
 import {compileAgentPrompt,checkPrompt,validateAgentCheck} from '../backend/agent-planning.mjs';
 import {detailReviewBox,paintDetailInputs,recomposedPersonCheckpoint} from '../backend/agent-paint-detail.mjs';
 import {executeAgentStep} from '../backend/agent-execution.mjs';
@@ -15,6 +15,7 @@ test('local COS 8 removes mild-edit contradictions and numbers references after 
  assert.match(prompt,/8\/10 强厚涂/);assert.match(prompt,/图2是同一人物的完整上下文/);assert.match(prompt,/图3仅用于借鉴材质层次/);
  assert.doesNotMatch(prompt,/只收可辨的晕染毛边|只整理鼻旁|全身远景按原片|仅修整明显瑕疵/);
  assert.match(prompt,/眼下、鼻翼旁、上颊/);assert.match(prompt,/不能变成均匀色块/);
+ assert.match(prompt,/不强制加黑眼窝/);const legacy=compileAgentPrompt(agentOptions({...config(),promptRevision:AGENT_LEGACY_LOCAL_PAINT_REVISION}),action,[]);assert.match(legacy,/①沿原眼型和原妆色加深眼睑/);assert.equal(agentOptions({...config(),promptRevision:AGENT_LEGACY_LOCAL_PAINT_REVISION}).paintLevel,8);
  const old=compileAgentPrompt(agentOptions({...config(),promptRevision:AGENT_PROMPT_REVISION}),action,[]);
  assert.match(old,/只收可辨的晕染毛边/);assert.equal(agentOptions({...config(),promptRevision:AGENT_PROMPT_REVISION}).paintLevel,8);
 });

@@ -53,7 +53,7 @@ internal sealed class StudioWindow : Form {
     readonly NotifyIcon tray=new NotifyIcon();
     readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
     readonly HttpClient http=new HttpClient(new HttpClientHandler{UseProxy=false});
-    string origin,instance,csrf; bool busy,allowClose,checking,ownedServer,exiting;
+    string origin,instance,csrf,smokePhase="startup"; bool busy,allowClose,checking,ownedServer,exiting;
     Dictionary<string,object> health;
     public StudioWindow() {
         Text="厚涂小站";Width=1440;Height=960;MinimumSize=new Size(920,650);StartPosition=FormStartPosition.CenterScreen;
@@ -186,6 +186,7 @@ internal sealed class StudioWindow : Form {
         finally{if(temp!=null)try{File.Delete(temp);}catch{}}
     }
     async Task ProbeExport(string kind,string name,string script){
+        smokePhase="download-"+kind;
         string file=Path.Combine(Program.Root,"data/exports",name);
         if(File.Exists(file))throw new IOException("Smoke output already exists: "+name);
         await view.CoreWebView2.ExecuteScriptAsync(script);
@@ -195,10 +196,14 @@ internal sealed class StudioWindow : Form {
         File.AppendAllText(Path.Combine(Program.Root,"tmp/export-smoke.txt"),kind+"=Completed"+Environment.NewLine);
     }
     async Task ProbeExports(){
+        smokePhase="logs-export-request";
+        // Archive creation has its own deadline; health polling remains short.
+        using(var exportHttp=new HttpClient(new HttpClientHandler{UseProxy=false}))
         using(var request=new HttpRequestMessage(HttpMethod.Post,origin+"/api/logs/export")){
+            exportHttp.Timeout=TimeSpan.FromSeconds(30);
             request.Headers.Add("Origin",origin);request.Headers.Add("X-Paint-CSRF",csrf);
             request.Content=new StringContent("{}",Encoding.UTF8,"application/json");
-            using(var response=await http.SendAsync(request)){
+            using(var response=await exportHttp.SendAsync(request)){
                 response.EnsureSuccessStatusCode();
                 var receipt=Program.Json.Deserialize<Dictionary<string,object>>(await response.Content.ReadAsStringAsync());
                 await ProbeExport("logs",Convert.ToString(receipt["name"]),"(()=>{let a=document.createElement('a');a.href="+Program.Json.Serialize(receipt["downloadUrl"])+";a.download="+Program.Json.Serialize(receipt["name"])+";document.body.append(a);a.click();a.remove();})()");
@@ -243,18 +248,20 @@ internal sealed class StudioWindow : Form {
         exiting=true;
         string failure=null;
         try{
+            smokePhase="workbench-dom";
             string raw=await view.CoreWebView2.ExecuteScriptAsync("JSON.stringify({url:location.href,file:!!document.querySelector('#file')&&!!document.querySelector('#stage')&&!!document.querySelector('[data-section=ai]')})");
             var result=Program.Json.Deserialize<Dictionary<string,object>>(Program.Json.Deserialize<string>(raw));
             if(!Own(Convert.ToString(result["url"]))||!Convert.ToBoolean(result["file"]))throw new IOException("Workbench DOM missing");
+            smokePhase="capture-preview";
             using(var file=File.Create(Path.Combine(Program.Root,"tmp/desktop-smoke.png")))
                 await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,file);
             await ProbeExports();
-        }catch(Exception error){failure=error.Message;}
+        }catch(Exception error){failure=error.ToString();}
         if(ownedServer)try{await StopServer();}catch{}
         if(failure!=null){Failure(failure);return;}
         Program.Write(Path.Combine(Program.Root,"tmp/desktop-smoke.json"),new{downloadsVerified=true,result="PASS",nativeWindow=true,webview2=true,localServer=true,profile=Path.Combine(Program.Root,"data/desktop-webview"),aiGenerations=0});
         allowClose=true;
         Close();
     }
-    void Failure(string error){Program.Write(Path.Combine(Program.Root,"tmp/desktop-smoke.json"),new{result="FAIL",error=error});allowClose=true;Close();}
+    void Failure(string error){Program.Write(Path.Combine(Program.Root,"tmp/desktop-smoke.json"),new{result="FAIL",phase=smokePhase,error=error});allowClose=true;Close();}
 }
