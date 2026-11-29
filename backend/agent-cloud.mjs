@@ -34,9 +34,10 @@ export async function subjectMaskOverlay(original, mask) {
 }
 
 export async function cloudSubject(service,w,node,token,run,inputAsset){
- const rendered=await service.renderImage(w,node,token,run,inputAsset,{id:'subject',parameters:{}}),source=await service.workflows.asset(w.id,inputAsset),bytes=await service.bytes(w.id,rendered.imageAsset),mask=await sharp(bytes,{limitInputPixels:DESKTOP_PHOTO_PIXELS}).flatten({background:'black'}).removeAlpha().greyscale().resize(source.width,source.height,{fit:'fill'}).png().toBuffer(),saved=await service.workflows.putAsset(w.id,mask,'image/png'),stats=await sharp(mask).stats();
+ const reused=w.subjectMaskCandidate;if(reused&&reused.forInputAsset!==inputAsset)throw inputRequired('候选蒙版属于其他输入，不能直接继承。');
+ const rendered=reused?{imageAsset:reused.assetId,maskCandidateSource:reused,engine:'saved-mask-candidate'}:await service.renderImage(w,node,token,run,inputAsset,{id:'subject',parameters:{}}),source=await service.workflows.asset(w.id,inputAsset),bytes=await service.bytes(w.id,rendered.imageAsset),mask=await sharp(bytes,{limitInputPixels:DESKTOP_PHOTO_PIXELS}).flatten({background:'black'}).removeAlpha().greyscale().resize(source.width,source.height,{fit:'fill'}).png().toBuffer(),saved=await service.workflows.putAsset(w.id,mask,'image/png'),stats=await sharp(mask).stats();
  const pixels=await sharp(mask).raw().toBuffer();let white=0,black=0;for(const value of pixels){if(value>=245)white++;if(value<=10)black++;}const metrics={whiteFraction:white/pixels.length,blackFraction:black/pixels.length,softFraction:1-(white+black)/pixels.length};
- const candidate={...rendered,imageAsset:inputAsset,estimatedMask:saved.id,origin:'cloud-generated-mask',engine:'ChatGPT-image',localNeuralInference:false,maskMetrics:metrics};await service.partial(w.id,node.id,token,candidate);
+ const candidate={...rendered,imageAsset:inputAsset,estimatedMask:saved.id,origin:reused?'reused-mask-candidate':'cloud-generated-mask',engine:reused?'saved-mask-candidate':'ChatGPT-image',localNeuralInference:false,maskMetrics:metrics};await service.partial(w.id,node.id,token,candidate);
  if(stats.channels[0].mean<1||stats.channels[0].mean>250||metrics.whiteFraction<.005||metrics.blackFraction<.005||metrics.softFraction>.25)throw inputRequired('云端蒙版覆盖或黑白分区异常，请确认或上传白色保留主体的蒙版，原请求不会重发。');
  const overlay=await subjectMaskOverlay(await service.bytes(w.id,inputAsset),mask);
  const [preview,overlayPreview]=await Promise.all([service.preview(w.id,mask),service.preview(w.id,overlay)]);

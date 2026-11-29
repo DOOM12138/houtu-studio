@@ -243,7 +243,8 @@ export function createAiDesk(host){
  function automatic(){
   dataArea.append(el('h3','按场景自动精修'),el('p','逐项检查四肢、腰腹、衣褶、肤色与主体背景，再按需要精修和调色。'));
   const p=draft.auto;
-  check('全面分析身材、衣褶、肤色与主体背景',p.comprehensive!==false,v=>{p.comprehensive=v;persist();},dataArea).id='desk-auto-comprehensive';
+  check('全面分析身材、衣褶、肤色与主体背景',p.comprehensive!==false,v=>{p.comprehensive=v;bodyChoice.disabled=!v;persist();},dataArea).id='desk-auto-comprehensive';
+  const bodyChoice=check('自然美体：轻柔瘦腿、收腰、去杂褶',p.bodyRefinement!==false,v=>{p.bodyRefinement=v;persist();},dataArea);bodyChoice.id='desk-auto-body-refinement';bodyChoice.disabled=p.comprehensive===false;
   const preference=el('label','本次精修偏好','desk-field'),goal=el('textarea');goal.id='desk-auto-goal';goal.maxLength=1000;goal.value=p.goal||'';goal.placeholder='例如轻柔瘦腿、收腹、整理衣褶；保留自然比例';goal.setAttribute('aria-label','本次精修偏好');goal.oninput=()=>{p.goal=goal.value;persist();};preference.append(goal);dataArea.append(preference);
   referenceSettings(dataArea,p);
   select('全自动影调',[['none','沿用原图'],['dark','暗调'],['bright','亮调']],p.tone,value=>{p.tone=value;persist();},dataArea).id='desk-auto-tone';
@@ -310,7 +311,7 @@ export function createAiDesk(host){
    const edits=run.steps.filter(s=>s.type==='retouch');
    if(edits.length){const done=edits.filter(s=>s.status==='done').length;progress.append(el('p','已完成 '+done+' / '+edits.length+' 项修图'));}
    if(steps.length>5){const more=details('查看全部 '+steps.length+' 个步骤',progress);more.open=!!draft.expandedProgress;more.ontoggle=()=>{draft.expandedProgress=more.open;};more.append(list);}else progress.append(list);
-   if(run.agent?.assessment?.length){const assessment=details('逐项分析与处理理由',progress),labels={body:'整体比例与姿态',face:'面部',skin:'肤色',arms:'手臂',legs:'腿部',belly:'腰腹',outfit:'衣褶','subject-light':'主体光色','background-light':'背景光色','background-clutter':'背景干扰'};for(const item of run.agent.assessment)assessment.append(el('p',(labels[item.key]||item.key)+' · '+({edit:'需要修整',keep:'保持原样',uncertain:'暂不修改'}[item.decision]||item.decision)+'：'+item.evidence+(item.decision==='edit'?'；'+item.suggestion:'')));}
+   if(run.agent?.assessment?.length){const assessment=details('逐项分析与处理理由',progress),labels={body:'整体比例与姿态',face:'面部',skin:'肤色',arms:'手臂',legs:'腿部',belly:'腰腹',outfit:'衣褶','subject-light':'主体光色','background-light':'背景光色','background-clutter':'背景干扰'};for(const item of run.agent.assessment)assessment.append(el('p',(labels[item.key]||item.key)+' · '+({edit:'需要修整',keep:'保持原样',uncertain:'暂不修改'}[item.decision]||item.decision)+'：'+item.evidence+(item.decision==='edit'?'；'+item.suggestion:'')+(item.bodyPreference?'；自然美体：'+(item.bodyPreference.applicable?'已安排':item.bodyPreference.reason):'')));}
    showReferenceSearch(run,progress);
    if(next?.operation&&!run.busy){
     const configBox=el('div');progress.append(configBox);configBox.append(el('h3','下一步 · '+next.name));
@@ -345,7 +346,7 @@ export function createAiDesk(host){
    const source=host.pinDisplayed?await host.pinDisplayed():adopted||await host.pin();
    if(!guard())return;
    if(!boundKey)boundKey=keyFor(source);
-   const intent={mode,source,name:host.state().name,model:host.state().model||models.image,operations:[...draft.operations],auto:{comprehensive:draft.auto.comprehensive!==false,goal:draft.auto.goal||'',...(draft.auto.tone!=="none"?{tone:draft.auto.tone}:{}),paint:draft.auto.paint,effects:draft.auto.effects,paintLevel:draft.auto.paintLevel,paintStyle:draft.auto.paintStyle,...(draft.auto.paint&&draft.auto.paintScope==='full-body'?{paintScope:'full-body'}:{}),effect:draft.auto.effect,referenceProvider:draft.auto.referenceProvider,character:draft.auto.referenceProvider==='none'?'':draft.auto.character?.trim(),work:draft.auto.referenceProvider==='none'?'':draft.auto.work?.trim()}};
+   const intent={mode,source,name:host.state().name,model:host.state().model||models.image,operations:[...draft.operations],auto:{comprehensive:draft.auto.comprehensive!==false,bodyRefinement:draft.auto.bodyRefinement!==false,goal:draft.auto.goal||'',...(draft.auto.tone!=="none"?{tone:draft.auto.tone}:{}),paint:draft.auto.paint,effects:draft.auto.effects,paintLevel:draft.auto.paintLevel,paintStyle:draft.auto.paintStyle,...(draft.auto.paint&&draft.auto.paintScope==='full-body'?{paintScope:'full-body'}:{}),effect:draft.auto.effect,referenceProvider:draft.auto.referenceProvider,character:draft.auto.referenceProvider==='none'?'':draft.auto.character?.trim(),work:draft.auto.referenceProvider==='none'?'':draft.auto.work?.trim()}};
    const signature=JSON.stringify(intent);
    const previous=pendingPreparations[mode];
    if(previous&&previous.signature!==signature)throw Error('上次准备回执未知，请先恢复原设置或打开工作流。');

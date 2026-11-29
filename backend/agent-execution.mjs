@@ -1,4 +1,9 @@
 import sharp from 'sharp';
+import {executeGuidedFinish} from './agent-guided-finish.mjs';
+import {guidedCheckInstructions} from './agent-guided-protection.mjs';
+import {scopedPaint,paintDetailInputs} from './agent-paint-detail.mjs';
+import {localRepairEnabled,repairDecision,restoreLocalSource} from './agent-repair-policy.mjs';
+import {bodyCheckDetails,bodyRefinementEnabled} from './auto-body-preference.mjs';
 import {applyProtectionMask} from '../lib/images.mjs';
 import {readFile} from 'node:fs/promises';
 import {composite} from './compositor.mjs';
@@ -95,12 +100,22 @@ export async function executeAgentStep(service,w,node,token,run,inputAsset){
     options?service.bytes(id,source.imageAsset).then(b=>service.preview(id,b,options)):source.previewAsset,
     bytes().then(b=>service.preview(id,b,options))
    ]);
-   const inputs=[original,preview],prompt=checkPrompt(config,w.steps.find(s=>s.id==='plan')?.output?.plan),result=await service.analyzeChecked(w,node,token,run,inputs,prompt,value=>validateAgentCheck(value,config));let checked=result.checked,cloudReview=null;if(result.receipt.provider==='local-agent'){const cloud=await service.analyzeCloud(await service.get(id),node,token,run,inputs,prompt);cloudReview={...validateAgentCheck(cloud.value,config),analysis:cloud.receipt};checked={...checked,pass:checked.pass&&cloudReview.pass,severity:checked.severity==='major'||cloudReview.severity==='major'?'major':'minor',checks:checked.checks.map(a=>{const b=cloudReview.checks.find(b=>b.key===a.key);return {...a,pass:a.pass&&b.pass,note:'本地：'+a.note+'；云端复核：'+b.note};}),summary:'本地Agent：'+checked.summary+'；云端复核：'+cloudReview.summary,repairable:checked.pass?cloudReview.repairable:cloudReview.pass?checked.repairable:checked.repairable&&cloudReview.repairable&&checked.repairStage===cloudReview.repairStage,repairStage:cloudReview.repairStage||checked.repairStage,repairPrompt:cloudReview.repairPrompt||checked.repairPrompt};}return {...base,...checked,analysis:result.receipt,cloudReview,semanticVerified:true};}
+   const inputs=[original,preview],plan=w.steps.find(s=>s.id==='plan')?.output?.plan,person=plan?.actions.find(a=>a.id==='person');if((scopedPaint(config)||localRepairEnabled(config))&&person&&!person.skip&&person.parameters?.selection){const detail=await paintDetailInputs(service,id,await service.bytes(id,source.imageAsset),await bytes(),person.parameters.selection);inputs.push(...detail);}const bodyDetails=bodyRefinementEnabled(config)?await bodyCheckDetails(service,id,await service.bytes(id,source.imageAsset),await bytes(),config,plan,inputs.length+1):{inputs:[],legends:[]};inputs.push(...bodyDetails.inputs);const prompt=checkPrompt(config,plan)+guidedCheckInstructions(w.guidedProtection)+(bodyDetails.legends.length?'\n'+bodyDetails.legends.join('\n'):''),result=await service.analyzeChecked(w,node,token,run,inputs,prompt,value=>validateAgentCheck(value,config));let checked=result.checked,cloudReview=null;if(result.receipt.provider==='local-agent'){const cloud=await service.analyzeCloud(await service.get(id),node,token,run,inputs,prompt);cloudReview={...validateAgentCheck(cloud.value,config),analysis:cloud.receipt};checked={...checked,pass:checked.pass&&cloudReview.pass,severity:checked.severity==='major'||cloudReview.severity==='major'?'major':'minor',checks:checked.checks.map(a=>{const b=cloudReview.checks.find(b=>b.key===a.key);return {...a,pass:a.pass&&b.pass,note:'本地：'+a.note+'；云端复核：'+b.note};}),summary:'本地Agent：'+checked.summary+'；云端复核：'+cloudReview.summary,repairable:checked.pass?cloudReview.repairable:cloudReview.pass?checked.repairable:checked.repairable&&cloudReview.repairable&&checked.repairStage===cloudReview.repairStage,repairStage:cloudReview.repairStage||checked.repairStage,repairPrompt:cloudReview.repairPrompt||checked.repairPrompt};}if(localRepairEnabled(config)){if(cloudReview)checked.repairProposal=cloudReview.repairProposal||null;checked.repairDecision=repairDecision(w,checked);}return {...base,...checked,analysis:result.receipt,cloudReview,semanticVerified:true};}
   return {...base,pass:true,severity:'minor',summary:'本机完成尺寸、图像可读性与执行范围账本检查；没有完成语义审美判断。',checks:['scope','identity','lighting','seams','color'].map(key=>({key,pass:key==='scope'?true:null,note:key==='scope'?'执行节点均来自勾选清单。':'本机指标无法独立判断此语义项目。'})),repairable:false,engine:'local-structural-check',semanticVerified:false};
  }
  if(node.id==='deliver')return {...base,account:w.roleAccounts?.rendering||null,model:config.generationModel,resolvedModel:w.roleModels?.rendering?.resolvedModel||null,selectedTasks:config.tasks,sources:refs().map(r=>({title:r.title,url:r.url,license:r.license,creator:r.creator,usage:r.usage})),notice:'原图、各步结果与旧分支保留。'};
  let action=w.steps.find(s=>s.id==='plan')?.output?.plan?.actions.find(a=>a.id===node.id),repair=false;
  if(node.id==='repair'){
+  if(w.guidedFinish)return {...base,...await executeGuidedFinish(service,w,inputAsset)};
+  if(localRepairEnabled(config)){
+   const check=w.steps.find(s=>s.id==='check')?.output,decision=check?repairDecision(w,check):null;
+   if(decision?.kind!=='restore-source')return {...base,skipped:true,reason:decision?.reason||'没有可执行的局部恢复计划。',repairDecision:decision};
+   if(decision?.kind==='restore-source'){
+    const restored=await restoreLocalSource(service,w,decision),replay=[];let imageAsset=restored.imageAsset;
+    for(const step of decision.replaySteps){const output=await executeAgentStep(service,w,w.steps.find(s=>s.id===step),token,run,imageAsset);imageAsset=output.imageAsset;replay.push({step,output});}
+    return {...base,...restored,imageAsset,restorationResultAsset:restored.imageAsset,engine:'local-source-region-restore',repairDecision:decision,replayedLocalSteps:replay,reason:decision.reason,sourceCheckAttempt:w.steps.find(s=>s.id==='check').attempts?.at(-1)?.id||null};
+   }
+  }
   const check=w.steps.find(s=>s.id==='check')?.output;if(!check||check.pass||!check.repairable||check.severity==='major'||!config.autoRepair)return {...base,skipped:true,reason:'检查通过、无可自动修整项，或需要人工判断。'};
   action=w.steps.find(s=>s.id==='plan').output.plan.actions.find(a=>a.id===check.repairStage);if(!action||!imageAction(action.id))throw Error('检查要求修整未勾选的步骤。');action={...action,prompt:check.repairPrompt};repair=true;
  }

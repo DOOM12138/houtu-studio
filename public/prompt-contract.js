@@ -9,7 +9,7 @@ export function taskOptions(input={}){
  if(![1024,2048,4096,8192].includes(longEdge))throw Error('输出最长边请选择1024/2048/4096/8192。');
  if(!Number.isInteger(padding)||padding<5||padding>50)throw Error('扩图比例为5–50%。');
  if(!['all','left','right','top','bottom'].includes(direction))throw Error('扩图方向无效。');
- const sourceRetention=input.sourceRetention??0;if(!Number.isInteger(sourceRetention)||sourceRetention<0||sourceRetention>95)throw Error('原图融合比例为0–95%。');return {level,longEdge,padding,direction,autoTarget:input.autoTarget===true,sourceRetention,target:String(input.target||'').slice(0,500),...(input.canvas!==undefined?{canvas:outpaintCanvas(input.canvas)}:{})};
+ const sourceRetention=input.sourceRetention??0;if(!Number.isInteger(sourceRetention)||sourceRetention<0||sourceRetention>95)throw Error('原图融合比例为0–95%。');if(input.contourBlend!==undefined&&input.contourBlend!=='contour-blend-2026-11-29-v1')throw Error('轮廓合成版本无效。');return {level,longEdge,padding,direction,autoTarget:input.autoTarget===true,sourceRetention,target:String(input.target||'').slice(0,500),...(input.contourBlend?{contourBlend:input.contourBlend}:{}),...(input.canvas!==undefined?{canvas:outpaintCanvas(input.canvas)}:{})};
 }
 export function aestheticContract(tool,{painting=false}={}){
  const changes=new Set(tool.changes||[]),fixed=tool.id.endsWith('-extract')?['原物款式、比例、颜色与可见纹样']:['人物身份与神态','发色和配饰数量'];if(tool.id!=='iris-color'&&!tool.id.endsWith('-extract'))fixed.push('原瞳色');
