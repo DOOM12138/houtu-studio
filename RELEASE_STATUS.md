@@ -40,6 +40,9 @@
 
 ## 其余已公开版本
 
+- **v1.40.8 · 发布成功**：5个附件及SHA摘要一致，Windows实际安装与原生启动、Android模拟器通过；409项本机回归及单张实图三项精修验收通过。[运行记录](https://github.com/DOOM12138/houtu-studio/actions/runs/46232843874)
+- **v1.40.6 · 发布成功**：5个附件及SHA摘要一致；高像素导入、大体积派生图保存和原尺寸查看修复。[运行记录](https://github.com/DOOM12138/houtu-studio/actions/runs/46223413586)
+
 - **v1.40.4 · 发布成功**。5 个发布附件。修复直接打开或刷新步骤页时编辑历史折叠的问题。核对 320px 历史页、Windows 安装、安卓独立运行和公开更新入口。[运行记录](https://github.com/DOOM12138/houtu-studio/actions/runs/45975778704)
 - **v1.40.2 · 发布成功**：5个发布附件。只保留修图和设置两个主入口。Windows 安装、页内工具接续和安卓独立运行通过验证。[运行记录](https://github.com/DOOM12138/houtu-studio/actions/runs/45866917798)。
 - **v1.39.1 · 发布成功**：5个发布附件。更新提示布局、照片条和平台参考已修复。Windows 安装和安卓独立运行通过验证。[运行记录](https://github.com/DOOM12138/houtu-studio/actions/runs/45856679744)。
