@@ -1,4 +1,4 @@
-import {photoReviewEnabled,photoReviewInstructions,validatePhotoReview,photoPlanInstructions,bindPhotoPlan,photoRenderPrompt} from './auto-photo-review.mjs';
+import {photoSelection,photoReviewEnabled,photoReviewInstructions,validatePhotoReview,photoPlanInstructions,bindPhotoPlan,photoRenderPrompt} from './auto-photo-review.mjs';
 import {scopedPaint,scopedPaintPrompt,scopedPaintCheckPrompt} from './agent-paint-detail.mjs';
 import {localRepairEnabled,localRepairInstructions,repairProposal as normalizeRepairProposal} from './agent-repair-policy.mjs';
 import {bodyCheckInstructions} from './auto-body-preference.mjs';
@@ -68,19 +68,25 @@ export function planPrompt(config,inspection,refs){return `你是嵌入式修图
 勾选任务${JSON.stringify(config.tasks)}；只能安排这些实际节点${JSON.stringify(agentActions(config))}。person合并且仅包含本轮勾选的${JSON.stringify(PERSON_TASKS.filter(t=>config.tasks.includes(t)))}，避免每个部位重新画一遍。未勾选功能不得写入其他节点偷偷执行。画风${config.style}，厚涂程度${agentPaintLevel(config)}/10，影调${config.tone}，特效${config.effect}。画面观察${JSON.stringify({summary:inspection.summary,subjectPresent:inspection.subjectPresent,observations:inspection.observations,queries:inspection.queries,waistBox:inspection.waistBox})}。要求${config.goal||'自然、协调、保留辨识度'}。
 ${[...AGENT_ART_RULES,...(config.sceneGuide?[]:AGENT_METHODS)].join('\n')}。原始画风在paint未选时严格保持；belly未选时不改腰腹；shape未选时不改四肢轮廓；clean未选时不清空原场地；small/large未选时不添加合成。${config.hardwarePolicy?'小特效本身使用本机非模型程序；纯云端保护主体时可能需要单独云端蒙版图像节点，已计入上限。':'只选effects则只用本机程序效果，不新增AI跑图。'}small是局部点缀并保护主体，large才允许完整场景重构；figure为图片不是三维网格。找不到合适授权素材可原创生成，但不要宣称已经采集。
 只返回JSON {summary:中文理由,selectedReferences:[候选id，最多5个],actions:[{id:上述节点id,prompt:中文具体本步指令，最多3000字,skip:boolean,reason:跳过理由,parameters:{}}]}。每个需要的节点必须有一个条目，不能多出节点。不可见人物应跳过person而非虚构。belly参数{selection:与原图腹部观察对应的{x,y,width,height}或null}，不可见时跳过，使用独立平滑瘦腹节点，不能并入person；small参数{x:0..1,y:0..1,scale:0.05..0.6,materialId:有明确许可的候选id或null}；large可选择materialId。effects参数{effect:sparkles|bokeh|snow|rain|petals|mist|rim|none,amount:0..1}。color参数{settings:{exposure:-0.7..0.7,temperature:-25..25,tint:-20..20,contrast:-25..25,highlights:-30..30,shadows:-30..30,saturation:-20..20}}。不返回路径、URL、代码、账号或自定义工具。`+(config.sceneGuide?'\n'+scenePlanInstructions(config,inspection,refs):'')+(keepsFourTexture(config)?'\n'+PAINT_FOUR_PHOTO_GUARD+' 规划只写原片有证据的明暗调整，不能安排统一磨皮或重画妆面。':'')+(usesSculptTarget(config)?'\n'+PAINT_FOUR_SCULPT+' 规划须指出一处具体脸部转折和一处原有眼妆的光暗变化，按实际可见程度取舍。':'')+(usesEight(config)?'\n'+PAINT_EIGHT_SCULPT+' 按原片可见范围分别安排眼神、颊鼻体积与发束处理。':'')+(usesFaceFinish(config)?'\n'+PAINT_EIGHT_FACE_FINISH+' 明确哪处中间调发闷、哪条真实轮廓有可见问题，以及需要保护的相邻边缘。找不到轮廓问题则保持原脸型。':'')+(usesOriginalPhotoLight(config)?'\n'+PAINT_LIGHT_AND_MAKEUP+' 先识别整脸欠曝、单侧光或其他原有光线；光线不明确时保守。':'')+(usesEvenLight(config)?'\n'+PAINT_EVEN_LIGHT:'')+(protectsEyeDetail(config)?'\n'+PAINT_EYE_DETAIL:'')+(usesMaskedFinish(config)?'\n'+PAINT_MASKED_FINISH:'')+(fullBodyPaint(config)?'\n'+PAINT_FULL_BODY:'')+(keepsOriginalGrade(config)?'\n本轮沿用原图影调，color 参数留空，局部厚涂的光暗放入 person。':'')+(config.toneMethod==='source-curve-v1'?'\n暗调保留场地低亮度、主光和明暗方向，欠曝先恢复可用细节；亮调用曲线主要抬中间调，保住原高光与必要暗部。人物局部修整保留原脸型、眼妆和原光色，全局调色不改白平衡。':'')+(config.promptRevision?'\n每步指令写明一个可见目标、实际改法与要留住的边界。已自然或无可靠证据的功能可跳过，写事实理由。':'')+(photoReviewEnabled(config)?'\n'+photoPlanInstructions(inspection,config):'');}
-export function validateAgentPlan(value,config,refs=[],inspection=null){
+export function validateAgentPlan(value,config,refs=[],inspection=null,{explicitPlan=false}={}){
  const expected=agentActions(config);if(!value||typeof value.summary!=='string'||!Array.isArray(value.actions)||value.actions.length!==expected.length)throw Error('Agent方案缺少所选功能，或增加了未勾选步骤。');
  const selection=value.selectedReferences||[];if(!Array.isArray(selection)||selection.length>5||new Set(selection).size!==selection.length||selection.some(id=>!refs.some(r=>r.assetId===id)))throw Error('方案引用了未提供的参考图片。');
  const seen=new Set(),actions=value.actions.map(a=>{
   if(!expected.includes(a.id)||seen.has(a.id))throw Error('Agent试图执行未勾选或重复的功能。');seen.add(a.id);const skip=a.skip===true,reason=text(a.reason,600),prompt=text(a.prompt,3200);if(skip&&!reason)throw Error('跳过所选功能需要说明原因。');if(!skip&&imageAction(a.id)&&!prompt)throw Error('Agent没有为跑图步骤提供实际提示词。');
   const p=a.parameters||{},parameters={};
+  if(explicitPlan&&photoReviewEnabled(config)&&['shape','belly','outfit','skin','person'].includes(a.id)){
+   parameters.selection=photoSelection(p.selection);
+   if(!skip&&!parameters.selection)throw Error('明确方案需要实际局部范围：'+a.id);
+   if(a.id==='shape'){if(!Array.isArray(p.parts)||!p.parts.length||p.parts.some(k=>!['arms','legs'].includes(k)))throw Error('明确四肢方案需要部位。');parameters.parts=[...new Set(p.parts)];}
+   if(a.id==='belly'){if(!['contour','both'].includes(p.correctionType))throw Error('明确收腰方案需要轮廓依据。');parameters.correctionType=p.correctionType;}
+  }
   if(['small','large'].includes(a.id)){if(p.materialId!=null&&!refs.some(r=>r.assetId===p.materialId&&licensedMaterial(r)))throw Error('仅供风格参考或许可不明的图片不能直接用于合成素材。');parameters.materialId=p.materialId||null;if(a.id==='small')Object.assign(parameters,{x:number(p.x,.05,.95,.8),y:number(p.y,.05,.95,.25),scale:number(p.scale,.05,.6,.25)});}
   if(a.id==='belly'){const s=p.selection||null;if(s&&(!['x','y','width','height'].every(k=>Number.isFinite(s[k]))||s.x<0||s.y<0||s.width<=0||s.height<=0||s.width>.7||s.height>.45||s.x+s.width>1||s.y+s.height>1))throw Error('瘦腹选区无效。');parameters.selection=s;}
   if(a.id==='effects'){const effect=p.effect||config.effect;if(!['sparkles','bokeh','snow','rain','petals','mist','rim','none'].includes(effect))throw Error('模型选择了不存在的本机特效。');parameters.effect=effect;parameters.amount=number(p.amount,0,.7,.35);}
   if(['color','subject-color','background-color'].includes(a.id)){const s=settings(p.settings||{});s.exposure=number(s.exposure,-.7,.7,0);for(const k of ['temperature','tint','contrast','highlights','shadows','saturation'])s[k]=number(s[k],-30,30,0);parameters.settings=s;}
   return {id:a.id,prompt,skip,reason,parameters};
  });let plan={summary:text(value.summary,1800),selectedReferences:selection,actions:expected.map(id=>actions.find(a=>a.id===id)),knowledgeVersion:AGENT_KNOWLEDGE_VERSION};
- if(photoReviewEnabled(config))plan=bindPhotoPlan(plan,inspection,config);
+ if(photoReviewEnabled(config)&&!explicitPlan)plan=bindPhotoPlan(plan,inspection,config);
  if(!config.sceneGuide||!inspection?.sceneProfile)return plan;
  const profile=inspection.sceneProfile,checked=reviewSceneReferences(plan,value.referenceReviews,refs,profile);
  for(const step of checked.actions){if(step.id==='color'){const limited=guardedColor(step.parameters.settings,profile);step.parameters.settings=limited.settings;step.colorGuard=limited.reason;}if(step.id==='effects')step.parameters.effect=config.effect;}

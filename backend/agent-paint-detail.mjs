@@ -1,14 +1,16 @@
 import sharp from 'sharp';
 import {DESKTOP_PHOTO_PIXELS} from '../public/upload-limits.js';
 import {AGENT_LOCAL_PAINT_REVISION} from '../public/retouch-agent-options.js';
+import {EYE_TONE_FINISH_VERSION} from '../lib/eye-tone-finish.mjs';
 
 export const scopedPaint=config=>config.promptRevision===AGENT_LOCAL_PAINT_REVISION&&config.tasks.includes('paint')&&config.style==='cos'&&config.paintLevel===8&&config.paintScope!=='full-body';
 export function recomposedPersonCheckpoint(old,job,child,requested,step){
  const person=old.steps.find(n=>n.id==='person');
- if(step!=='subject-color'||old.config.promptRevision!==AGENT_LOCAL_PAINT_REVISION||person?.status!=='done'||job?.status!=='done'||job.id!==person.output.childJobId||job.requestKey!==person.output.requestKey||job.sourceWorkflowId!==old.id||job.sourceAsset!==person.output.inputAsset||!job.targetMaskOverride||!job.compositionTargetMaskAsset||job.rawAsset!==requested.rawAsset)throw Error('仅可继承同一人物输入与原始出图的已完成重合成。');
+ const savedFinish=child?.steps.find(n=>n.id==='compose')?.output?.composition?.stages?.find(s=>s.eyeToneFinish)?.eyeToneFinish,finishFields=v=>JSON.stringify(v&&Object.fromEntries(['version','origin','contrast','exposure','regions'].map(k=>[k,v[k]]))),toneOnly=savedFinish?.version===EYE_TONE_FINISH_VERSION&&savedFinish.changedPixels>0&&job?.eyeToneFinish?.version===EYE_TONE_FINISH_VERSION&&finishFields(savedFinish)===finishFields(job.eyeToneFinish)&&job.maskAsset&&job.maskAsset===person?.output?.guidedProtection?.maskAsset;
+ if(step!=='subject-color'||old.config.promptRevision!==AGENT_LOCAL_PAINT_REVISION||person?.status!=='done'||job?.status!=='done'||job.id!==person.output.childJobId||job.requestKey!==person.output.requestKey||job.sourceWorkflowId!==old.id||job.sourceAsset!==person.output.inputAsset||!(job.targetMaskOverride&&job.compositionTargetMaskAsset||toneOnly)||job.rawAsset!==requested.rawAsset)throw Error('仅可继承同一人物输入与原始出图的已完成重合成。');
  const generated=child?.steps.find(n=>n.id==='generate'),composed=child?.steps.find(n=>n.id==='compose'),attempt=composed?.attempts.at(-1);
  if(child?.id!==job.workflowId||generated?.status!=='done'||generated.attempts.length!==1||generated.output.rawAsset!==requested.rawAsset||composed?.status!=='done'||composed.attempts.length<2||attempt?.id!==requested.attemptId||!composed.output.imageAsset)throw Error('重合成检查点不匹配；不能替换为另一张AI生成结果。');
- return {workflowId:child.id,imageAsset:composed.output.imageAsset,rawAsset:requested.rawAsset,attemptId:attempt.id,targetMaskAsset:job.compositionTargetMaskAsset,jobId:job.id,aiRegenerated:false};
+ return {workflowId:child.id,imageAsset:composed.output.imageAsset,rawAsset:requested.rawAsset,attemptId:attempt.id,targetMaskAsset:job.compositionTargetMaskAsset||job.targetMaskAsset,...(toneOnly?{eyeToneFinish:savedFinish,identityProtectionMaskAsset:job.maskAsset}:{}),jobId:job.id,aiRegenerated:false};
 }
 export function scopedPaintPrompt(action,refs,{override=''}={}){
  const selected=!!action.parameters?.selection,start=selected?3:2;
