@@ -244,7 +244,7 @@ export function createAiDesk(host){
   dataArea.append(el('h3','按场景自动精修'),el('p','逐项检查四肢、腰腹、衣褶、肤色与主体背景，再按需要精修和调色。'));
   const p=draft.auto;
   check('全面分析身材、衣褶、肤色与主体背景',p.comprehensive!==false,v=>{p.comprehensive=v;bodyChoice.disabled=!v;persist();},dataArea).id='desk-auto-comprehensive';
-  const bodyChoice=check('自然美体：轻柔瘦腿、整理可见腰腹轮廓',p.bodyRefinement!==false,v=>{p.bodyRefinement=v;persist();},dataArea);bodyChoice.id='desk-auto-body-refinement';bodyChoice.disabled=p.comprehensive===false;
+  const bodyChoice=check('自然美体：轻柔瘦腿、收腰、去杂褶',p.bodyRefinement!==false,v=>{p.bodyRefinement=v;persist();},dataArea);bodyChoice.id='desk-auto-body-refinement';bodyChoice.disabled=p.comprehensive===false;
   const preference=el('label','本次精修偏好','desk-field'),goal=el('textarea');goal.id='desk-auto-goal';goal.maxLength=1000;goal.value=p.goal||'';goal.placeholder='例如轻柔瘦腿、收腹、整理衣褶；保留自然比例';goal.setAttribute('aria-label','本次精修偏好');goal.oninput=()=>{p.goal=goal.value;persist();};preference.append(goal);dataArea.append(preference);
   referenceSettings(dataArea,p);
   select('全自动影调',[['none','沿用原图'],['dark','暗调'],['bright','亮调']],p.tone,value=>{p.tone=value;persist();},dataArea).id='desk-auto-tone';
