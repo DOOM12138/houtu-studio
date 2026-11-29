@@ -68,3 +68,15 @@ jobs:
         run: node scripts/project-node.mjs scripts/publish-release.mjs
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Preserve installer diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-diagnostics
+          retention-days: 7
+          path: |
+            tmp/installer-smoke-*/app/tmp/desktop-smoke.json
+            tmp/installer-smoke-*/app/tmp/desktop-smoke.png
+            tmp/installer-smoke-*/app/tmp/export-smoke.txt
+            tmp/installer-smoke-*/app/data/server.log
+            tmp/installer-smoke-*/app/data/server-error.log

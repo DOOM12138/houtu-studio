@@ -18,9 +18,10 @@ export const AGENT_ORIGINAL_LIGHT_REVISION='agent-prompts-2026-11-27-r8';
 export const AGENT_EVEN_LIGHT_REVISION='agent-prompts-2026-11-27-r9';
 export const AGENT_EYE_REVISION='agent-prompts-2026-11-27-r10';
 export const AGENT_PROMPT_REVISION='agent-prompts-2026-11-27-r11';
-export const AGENT_LOCAL_PAINT_REVISION='agent-prompts-2026-11-29-r12';
+export const AGENT_LEGACY_LOCAL_PAINT_REVISION='agent-prompts-2026-11-29-r12';
+export const AGENT_LOCAL_PAINT_REVISION='agent-prompts-2026-11-30-r13';
 export const AGENT_LOCAL_REPAIR_POLICY='preserve-pass-2026-11-29-v1';
-export const agentPaintLevel=config=>Math.min(config.paintLevel,[AGENT_HIGH_PAINT_REVISION,AGENT_FACE_FINISH_REVISION,AGENT_ORIGINAL_LIGHT_REVISION,AGENT_EVEN_LIGHT_REVISION,AGENT_EYE_REVISION,AGENT_PROMPT_REVISION,AGENT_LOCAL_PAINT_REVISION].includes(config.promptRevision)?PAINT_LEVEL_MAX:6);
+export const agentPaintLevel=config=>Math.min(config.paintLevel,[AGENT_HIGH_PAINT_REVISION,AGENT_FACE_FINISH_REVISION,AGENT_ORIGINAL_LIGHT_REVISION,AGENT_EVEN_LIGHT_REVISION,AGENT_EYE_REVISION,AGENT_PROMPT_REVISION,AGENT_LOCAL_PAINT_REVISION,AGENT_LEGACY_LOCAL_PAINT_REVISION].includes(config.promptRevision)?PAINT_LEVEL_MAX:6);
 export const AGENT_TASKS=[['portrait','人物细化'],['outfit','衣料整理'],['belly','平滑瘦腹'],['clean','场照净场'],['paint','厚涂'],['color','调色'],['effects','小特效'],['small','小合成'],['large','大合成'],['figure','3D质感／手办'],['upscale','4K超分']];
 export const PERSON_TASKS=['portrait','outfit','paint'];
 const internalTasks=['shape','skin','subject-color','background-color'];
@@ -42,11 +43,11 @@ export function agentOptions(input={}){
  if(input.localRepairPolicy&&repair)throw Error('本机局部恢复与AI自动重绘不能同时开启，请选择一种修复方式。');
  const hardware={};if(input.hardwarePolicy!==undefined){if(!['auto','cloud','hybrid'].includes(input.hardwarePolicy)||!['auto','qwen3-vl:4b','qwen3-vl:8b'].includes(input.localAgentModel||'auto'))throw Error('硬件路由或本地视觉Agent选择无效。');hardware.hardwarePolicy=input.hardwarePolicy;hardware.localAgentModel=input.localAgentModel||'auto';}
  const promptRevision=input.promptRevision??(input.version===AGENT_VERSION?null:AGENT_PROMPT_REVISION);
- if(promptRevision!==null&&![AGENT_LOCAL_PAINT_REVISION,AGENT_PROMPT_REVISION,AGENT_EYE_REVISION,AGENT_EVEN_LIGHT_REVISION,AGENT_ORIGINAL_LIGHT_REVISION,AGENT_FACE_FINISH_REVISION,AGENT_HIGH_PAINT_REVISION,AGENT_SCULPT_REVISION,AGENT_TEXTURE_REVISION,AGENT_LONG_SHOT_REVISION,'agent-prompts-2026-11-27-r2'].includes(promptRevision))throw Error('Agent提示词版本无效。');
+ if(promptRevision!==null&&![AGENT_LOCAL_PAINT_REVISION,AGENT_LEGACY_LOCAL_PAINT_REVISION,AGENT_PROMPT_REVISION,AGENT_EYE_REVISION,AGENT_EVEN_LIGHT_REVISION,AGENT_ORIGINAL_LIGHT_REVISION,AGENT_FACE_FINISH_REVISION,AGENT_HIGH_PAINT_REVISION,AGENT_SCULPT_REVISION,AGENT_TEXTURE_REVISION,AGENT_LONG_SHOT_REVISION,'agent-prompts-2026-11-27-r2'].includes(promptRevision))throw Error('Agent提示词版本无效。');
  const toneMethod=input.toneMethod;
  if(toneMethod!==undefined&&(toneMethod!=='source-curve-v1'||!['dark','bright'].includes(tone)||!input.sceneGuide))throw Error('场照曲线需要暗调或亮调及场景分析。');
  const paintScope=input.paintScope??'portrait';
- if(!['portrait','full-body'].includes(paintScope)||paintScope==='full-body'&&(!paint||![AGENT_ORIGINAL_LIGHT_REVISION,AGENT_EVEN_LIGHT_REVISION,AGENT_EYE_REVISION,AGENT_PROMPT_REVISION,AGENT_LOCAL_PAINT_REVISION].includes(promptRevision)))throw Error('全身厚涂需要新版已勾选厚涂的流程。');
+ if(!['portrait','full-body'].includes(paintScope)||paintScope==='full-body'&&(!paint||![AGENT_ORIGINAL_LIGHT_REVISION,AGENT_EVEN_LIGHT_REVISION,AGENT_EYE_REVISION,AGENT_PROMPT_REVISION,AGENT_LOCAL_PAINT_REVISION,AGENT_LEGACY_LOCAL_PAINT_REVISION].includes(promptRevision)))throw Error('全身厚涂需要新版已勾选厚涂的流程。');
  return {version:AGENT_VERSION,...wrinkleOptions,...(input.bodyRefinement?{bodyRefinement:input.bodyRefinement}:{}),...(input.autoReviewVersion?{autoReviewVersion:input.autoReviewVersion}:{}),...(toneMethod?{toneMethod}:{}),...(paintScope==='full-body'?{paintScope}:{}),...(promptRevision?{promptRevision}:{}),mode,provider,...hardware,...(input.sceneGuide==null?{}:{sceneGuide:sceneGuideOptions(input.sceneGuide)}),tasks,style,paintLevel:agentPaintLevel({paintLevel,promptRevision}),bellyLevel,tone,effect,goal:String(input.goal||'').trim().slice(0,2000),planningModel:normalizeModel(input.planningModel),generationModel:normalizeModel(input.generationModel),autoSearch:input.autoSearch!==false,referenceProvider:['commons','xiaohongshu','douyin'].includes(input.referenceProvider)?input.referenceProvider:'commons',allowPublicFallback:input.allowPublicFallback!==false,materialFallback:input.materialFallback==='pause'?'pause':'original',referenceCount:Math.max(1,Math.min(5,Math.round(Number(input.referenceCount)||5))),quality,autoRepair:repair,...(input.localRepairPolicy?{localRepairPolicy:input.localRepairPolicy}:{}),maxImageSteps};
 }
 export function agentActions(config){

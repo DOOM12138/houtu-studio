@@ -118,7 +118,7 @@ function refinedRenderRules(config,action){
  return [stage,'图1是本步骤输入。已自然或不可见的细节保持，不扩展到其他步骤。输出一张与输入取景相符的图片。'];
 }
 export function compileAgentPrompt(config,action,refs,{override='',repair=false,scenePlan=null}={}){
- if(scopedPaint(config)&&action.id==='person')return scopedPaintPrompt(action,refs,{override});
+ if(scopedPaint(config)&&action.id==='person')return scopedPaintPrompt(action,refs,{override,revision:config.promptRevision});
  if(photoReviewEnabled(config)){const dedicated=photoRenderPrompt(config,action);if(dedicated)return dedicated;if(action.id==='person')config={...config,tasks:config.tasks.filter(t=>!['outfit','skin','shape','belly'].includes(t))};}
  const selected=AGENT_TASKS.filter(([id])=>config.tasks.includes(id)).map(([,n])=>n),off=AGENT_TASKS.filter(([id])=>!config.tasks.includes(id)).map(([,n])=>n);
  const person=action.id==='person',rules=[...AGENT_ART_RULES,...(config.sceneGuide?[]:AGENT_METHODS),`唯一允许的勾选任务：${selected.join('、')||'无'}。未勾选、不得执行：${off.join('、')}。`,person?'本步骤只处理人物选区，不换背景或增加装饰，也不调整腰围。':action.id==='belly'?'本步只对腹部进行宽过渡平滑调整，保留衣褶、印花、腰线和背景几何，脸部与其他部位不变。':action.id==='clean'?'本步骤只净场，保留真实场地与主角，不能改成白棚／透明底。':action.id==='small'?'本步骤只做指定局部小合成，不能重画整幅场景或修改主体。':action.id==='large'?'本步骤允许完整场景合成，人物设计与画面逻辑必须连贯。':'本步骤仅输出3D质感图片，不生成网格。',action.id==='figure'?'按所选3D质感表现建立体积和材质，保留人物设计。':config.tasks.includes('paint')&&person?`采用${config.style==='cos'?'真人COS质感':'二次元'}厚涂，程度${agentPaintLevel(config)}/10，面部体积、眼妆和发束应可辨但克制。`:'保持输入的原画风和材质，不主动转为厚涂、油画或3D。',action.id==='belly'?'腹部调整必须平滑，衣褶、印花、腰线与背景几何一起保持自然。':'不改变身材比例、腰围和服装覆盖。'];
