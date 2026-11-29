@@ -1,12 +1,14 @@
 # 全部版本发布状态
 
-核查日期：2026-11-29。最新完整验证版：[v1.40.8](https://github.com/DOOM12138/houtu-studio/releases/tag/v1.40.8)。
+核查日期：2026-11-30。最新完整验证版：[v1.40.10](https://github.com/DOOM12138/houtu-studio/releases/tag/v1.40.10)。
 
-现有49条应用Release中，37条已公开、12条发布失败／中止；已公开版本中另标5条恢复交付、4条已知运行问题。另有6个历史源码标签和1条安卓构建依赖。具体原因和后续跟进规则见 [RELEASE_RECOVERY.md](RELEASE_RECOVERY.md)，机器可读目录见 [RELEASE_STATUS.json](RELEASE_STATUS.json)。
+现有51条应用Release中，38条已公开、13条发布失败／中止；已公开版本中另标5条恢复交付、4条已知运行问题。另有6个历史源码标签和1条安卓构建依赖。具体原因和后续跟进规则见 [RELEASE_RECOVERY.md](RELEASE_RECOVERY.md)，机器可读目录见 [RELEASE_STATUS.json](RELEASE_STATUS.json)。
 
 核查覆盖发布状态、现存工作流尝试、附件清单，以及已提供的SHA清单与GitHub附件摘要；仅最新版本另核对实际Windows安装、安卓模拟器及本机更新回执。旧版并未逐个重新安装或重做AI画质验收。草稿仅维护者可见，失败版本原有Git标签和运行记录保留。
 
 ## 发布失败／已中止
+
+- **v1.40.9 · 发布失败·已被替代**：Windows原生导出HTTP自检失败，旧回执没有内层异常，根因未证实；用户另否定旧面部黑白斑驳，保留反例及候选草稿，由1.40.10修复交付。[运行记录](https://github.com/DOOM12138/houtu-studio/actions/runs/46276810942)
 
 - **v1.40.7 · 发布中止·已被替代**：发布前发现当前分支进度回显错误，主动停止，未公开安装附件。由1.40.8修复。[运行记录](https://github.com/DOOM12138/houtu-studio/actions/runs/46232004182)
 
@@ -40,6 +42,7 @@
 
 ## 其余已公开版本
 
+- **v1.40.10 · 发布成功**：五个附件及SHA摘要一致，Windows安装、原生导出、安卓模拟器、本机完整升级均通过。468项回归与同图柔和体积/补细节/收腰/指定横褶复验通过；瘦腿沿用此前结果。[运行记录](https://github.com/DOOM12138/houtu-studio/actions/runs/46290191374)
 - **v1.40.8 · 发布成功**：5个附件及SHA摘要一致，Windows实际安装与原生启动、Android模拟器通过；409项本机回归及单张实图三项精修验收通过。[运行记录](https://github.com/DOOM12138/houtu-studio/actions/runs/46232843874)
 - **v1.40.6 · 发布成功**：5个附件及SHA摘要一致；高像素导入、大体积派生图保存和原尺寸查看修复。[运行记录](https://github.com/DOOM12138/houtu-studio/actions/runs/46223413586)
 

@@ -1,20 +1,82 @@
 {
   "schema": "houtu-release-status",
   "version": 1,
-  "checkedAt": "2026-11-29T06:41:10.159Z",
+  "checkedAt": "2026-11-29T17:55:00.812Z",
   "repository": "DOOM12138/houtu-studio",
-  "latestVerified": "v1.40.8",
+  "latestVerified": "v1.40.10",
   "scope": "Release publication, available workflow attempts, artifact inventory and supplied checksum lists against GitHub asset digests. Historical binaries were not all reinstalled; real AI quality and ARM physical-device coverage remain separately recorded.",
   "counts": {
-    "applications": 49,
-    "published": 37,
-    "failedOrStopped": 12,
+    "applications": 51,
+    "published": 38,
+    "failedOrStopped": 13,
     "recovered": 5,
     "knownIssues": 4,
     "historicalSourceTags": 6,
     "dependencyReleases": 1
   },
   "applications": [
+    {
+      "tag": "v1.40.10",
+      "status": "published",
+      "label": "发布成功",
+      "draft": false,
+      "publishedAt": "2026-11-29T17:50:44Z",
+      "releaseUrl": "https://github.com/DOOM12138/houtu-studio/releases/tag/v1.40.10",
+      "assetCount": 5,
+      "assets": [
+        {
+          "name": "houtu-studio-1.40.10-Android-arm64-v8a.apk",
+          "bytes": 205779999,
+          "digest": "sha256:01cbad030dfa37988b30d64530c875fb69c85e2a666cb462383c650843f4df82"
+        },
+        {
+          "name": "houtu-studio-1.40.10-Android-x86_64.apk",
+          "bytes": 213390355,
+          "digest": "sha256:34dc678871eb4bbf13fd3f5f08e2373130dd9dc506119404276de69f76ce45e2"
+        },
+        {
+          "name": "houtu-studio-1.40.10-SHA256.txt",
+          "bytes": 427,
+          "digest": "sha256:d8a753af2c3ac76b628a0e697a963bcb8550ab34eda04a7bb17776dd607fe353"
+        },
+        {
+          "name": "houtu-studio-1.40.10-Windows-x64-Setup.exe",
+          "bytes": 186557279,
+          "digest": "sha256:b568fe8f5d3240ecdaf05e2b201d8d68abef0be8f542f17b73700ba7e82220ed"
+        },
+        {
+          "name": "houtu-studio-1.40.10-Windows-x64.zip",
+          "bytes": 268364475,
+          "digest": "sha256:d6c6bf7f79e83c8fe247b7549c6e1c238d21670eb3817a5b0cf3b5c0d6e1abc6"
+        }
+      ],
+      "checksum": "matched-server-digests",
+      "workflow": {
+        "runId": 46290191374,
+        "latestAttempt": 1,
+        "latestConclusion": "success",
+        "url": "https://github.com/DOOM12138/houtu-studio/actions/runs/46290191374"
+      },
+      "note": "468项本机回归及320px全自动界面通过；单张同图辅助修复经六项复验通过，柔和体积、源细节、收腰和指定横褶分别核对，瘦腿沿用此前结果。Windows安装与原生导出、安卓模拟器及本机完整升级通过，不代表多场景无人介入或ARM真机AI效果验收。"
+    },
+    {
+      "tag": "v1.40.9",
+      "status": "stopped",
+      "label": "发布失败·已被替代",
+      "draft": true,
+      "publishedAt": null,
+      "releaseUrl": "https://github.com/DOOM12138/houtu-studio/releases/tag/untagged-f9edb61e26e69f8ce545",
+      "assetCount": 0,
+      "assets": [],
+      "checksum": "no-assets",
+      "workflow": {
+        "runId": 46276810942,
+        "latestAttempt": 1,
+        "latestConclusion": "failure",
+        "url": "https://github.com/DOOM12138/houtu-studio/actions/runs/46276810942"
+      },
+      "note": "原生导出HTTP自检失败，旧回执缺少内层异常，根因未证实。用户随后否定旧面部效果。保留失败候选，由1.40.10交付修复。"
+    },
     {
       "tag": "v1.40.8",
       "status": "published",
