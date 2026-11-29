@@ -1,0 +1,39 @@
+name: Refresh published release notes
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published version tag
+        required: true
+        default: v1.40.6
+permissions:
+  contents: write
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '25.2.1'}
+      - name: Update notes while preserving published assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          const tag=process.env.RELEASE_TAG,repo=process.env.GITHUB_REPOSITORY;
+          if(!/^v\d+\.\d+\.\d+$/.test(tag))throw Error('Invalid version tag');
+          const api=args=>execFileSync('gh',['api',...args],{encoding:'utf8'});
+          const release=JSON.parse(api(['repos/'+repo+'/releases/tags/'+tag]));
+          if(release.draft||release.tag_name!==tag)throw Error('Expected an existing published release');
+          const text=fs.readFileSync('CHANGELOG.md','utf8').replace(/\r\n/g,'\n');
+          const notes=text.split('## '+tag.slice(1)+'\n')[1]?.split('\n## ')[0]?.trim();
+          if(!notes||/\?{10}/.test(notes))throw Error('Missing or corrupted changelog');
+          const footer=release.body.indexOf('Windows x64');
+          const body=notes+(footer>=0?'\n\n'+release.body.slice(footer):'');
+          const result=JSON.parse(execFileSync('gh',['api','--method','PATCH','repos/'+repo+'/releases/'+release.id,'--input','-'],{encoding:'utf8',input:JSON.stringify({body})}));
+          if(result.assets.length!==release.assets.length)throw Error('Unexpected asset change');
+          console.log(result.html_url);
+          NODE
