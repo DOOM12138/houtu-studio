@@ -1,4 +1,6 @@
 import {readRequestBytes} from './lib/request-body.mjs';
+import {contourBlendEnabled,contourEditMask,CONTOUR_BLEND_VERSION,preserveBodyMicrotexture,preserveStationaryBackdrop} from './lib/contour-blend.mjs';
+import {sourceContourWarp} from './lib/source-contour-warp.mjs';
 import {MAX_IMAGE_UPLOAD_BYTES,IMAGE_JSON_BODY_BYTES,LAB_JSON_BODY_BYTES,IMAGE_UPLOAD_MESSAGE} from './public/upload-limits.js';
 import {ImageImports} from './backend/image-imports.mjs';
 import {MAX_CUBE_BYTES} from './backend/raw-vlog.mjs';
@@ -151,10 +153,13 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
     const source=await workflows.asset(job.workflowId,prepared.sourceAsset),original=await readFile(source.file);
     if(job.runId!==runId)throw new Error('这次执行已过期。');
     job.composition=null;const localReport={},maskReport={};
-    let output=await composeImage(bytes,original,prepared.region||null,{report:localReport,matchBoundary:job.operation!=='iris-color'});
+    const contour=contourBlendEnabled(job.operation,job.task);if(contour)localReport.contourBlend=CONTOUR_BLEND_VERSION;
+    let output=await composeImage(bytes,original,prepared.region||null,{report:localReport,matchBoundary:!contour&&job.operation!=='iris-color'});
     const sourceState=workflow.steps.find(n=>n.id==='source')?.output;
     const effectiveMask=job.compositionMaskOverride?job.compositionMaskAsset:sourceState?.maskAsset;
-    const currentTarget=await targetControl(job,original,prepared.autoTarget,true);job.targetMaskAsset=currentTarget?.maskAsset||null;if(currentTarget?.maskAsset){const mask=await workflows.asset(job.workflowId,currentTarget.maskAsset),retained=await applyTargetRetention(await readFile(mask.file),currentTarget.sourceRetention),targetReport={};output=await applyProtectionMask(output,original,retained,{report:targetReport,...targetBlendOptions(PRESETS.find(t=>t.id===job.operation))});localReport.targetProtection={...currentTarget,statistics:targetReport};localReport.needsReview=Boolean(localReport.needsReview||targetReport.needsReview||currentTarget.integrity?.requiresReview);}
+    const currentTarget=await targetControl(job,original,prepared.autoTarget,true);job.targetMaskAsset=currentTarget?.maskAsset||null;if(currentTarget?.maskAsset){const mask=await workflows.asset(job.workflowId,currentTarget.maskAsset),retained=await applyTargetRetention(await readFile(mask.file),currentTarget.sourceRetention),targetReport={};output=await applyProtectionMask(output,original,retained,{report:targetReport,...(contour?{matchBoundary:false,featherPx:2}:targetBlendOptions(PRESETS.find(t=>t.id===job.operation)))});localReport.targetProtection={...currentTarget,statistics:targetReport};localReport.needsReview=Boolean(localReport.needsReview||targetReport.needsReview||currentTarget.integrity?.requiresReview);}
+    if(contour&&job.operation==='body-shape'&&currentTarget?.maskAsset){let stable=await readFile((await workflows.asset(job.workflowId,currentTarget.maskAsset)).file);if(sourceState?.sourceWorkflowId&&job.selection){const owner=await workflows.get(sourceState.sourceWorkflowId),subject=owner.kind==='retouch-agent'&&owner.steps.find(n=>n.id==='subject')?.output;if(subject?.maskAsset)stable=(await contourEditMask(await readFile((await workflows.asset(owner.id,subject.maskAsset)).file),job.selection,{expand:false})).bytes;}const retained=await preserveBodyMicrotexture(output,original,stable);output=retained.bytes;localReport.texture=retained.report;}
+    if(contour&&job.operation==='smooth-belly'&&sourceState?.sourceWorkflowId&&job.selection){const owner=await workflows.get(sourceState.sourceWorkflowId),subject=owner.kind==='retouch-agent'&&owner.steps.find(n=>n.id==='subject')?.output;if(subject?.maskAsset){const matte=await readFile((await workflows.asset(owner.id,subject.maskAsset)).file),retained=await preserveStationaryBackdrop(output,original,matte,job.selection),warped=!retained.report.skipped?await sourceContourWarp(original,output,job.selection,matte):null;output=warped&&!warped.report.skipped?warped.bytes:retained.bytes;localReport.backdrop={...(warped&&!warped.report.skipped?{...warped.report,backgroundEvidence:{foregroundMedian:retained.report.foregroundMedian,backgroundMedian:retained.report.backgroundMedian,backgroundGradient:retained.report.backgroundGradient}}:retained.report),sourceMaskWorkflowId:owner.id,sourceMaskAsset:subject.maskAsset};}}
     if(prepared.expansion){const mask=await workflows.asset(job.workflowId,prepared.expansion.maskAsset);output=await applyProtectionMask(output,original,await readFile(mask.file),{report:maskReport,matchBoundary:matchRepairBoundary(PRESETS.find(t=>t.id===job.operation))});}
     if(effectiveMask){const mask=await workflows.asset(job.workflowId,effectiveMask);output=await applyProtectionMask(output,original,await readFile(mask.file),{report:maskReport,matchBoundary:matchRepairBoundary(PRESETS.find(t=>t.id===job.operation))});}
     if(job.runId!==runId)throw new Error('这次执行已过期。');
@@ -174,6 +179,7 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
     job.onModelSelected=async()=>{await persist(job);};
     const runId=job.runId;job.status='generating';job.threadId=null;job.turnId=null;job.saving=null;job.message='正在连接 ChatGPT 图片服务…';await persist(job);
     clearTimeout(job.deadline);job.deadline=setTimeout(()=>{bridge.cancel(job).catch(()=>{});finish(job,'error','等待已超过12分钟，可从生成步骤重试。',runId).catch(()=>{});},12*60*1000);
+    job.deadline.unref?.();
     const workflow=await workflows.get(job.workflowId),prepared=workflow.steps.find(n=>n.id==='prepare')?.output;
     if(!prepared?.sourceAsset||!prepared.inputAsset)throw new Error('编辑输入检查点缺失，请从裁片步骤继续。');
     const runDirectory=path.join(job.directory,'runs',runId);await mkdir(runDirectory,{recursive:true});
@@ -711,7 +717,7 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
     await creative.drain();await studio.drain();await agents.drain();await layerProjects.close();await targetVision.close();if(portraitAuditTask)await Promise.allSettled([portraitAuditTask]);
     await Promise.allSettled([...jobWrites.values()]);
     await Promise.allSettled([accounts.queue,library.queue,...library.pendingThumbs.values()]);
-    await workspace.queue;await diagnostics.close();server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
+    await workspace.queue;await diagnostics.close();for(const job of jobs.values())clearTimeout(job.deadline);server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
     try { const record = JSON.parse(await readFile(path.join(directory, 'server.json'), 'utf8')); if (record.instanceId === instanceId) await unlink(path.join(directory, 'server.json')); } catch {}
   })();
   return { server, bridge, studio, planner, agents, diagnostics, targetVision, updates, instanceId, close, isBusy:runtimeBusy };

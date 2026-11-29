@@ -44,7 +44,7 @@ test('full auto runs scene analysis, selected edits and delivery on the server w
  const f=await deskFixture();t.after(()=>f.close());const source=await f.source(),v=await f.ok('/api/studio/ai-runs',{mode:'auto',auto:{},requestKey:randomUUID(),source,model:'test-model'});assert.equal(f.bridge.images.length,0);assert.equal(f.bridge.reads.length,0);
  await f.ok('/api/studio/ai-runs/'+v.id+'/next',{workflowId:v.workflowId,step:v.next,revision:v.revision});
  await new Promise(r=>setTimeout(r,220));const done=await f.wait(v.id);assert.ok(done.done,done.message);
- assert.deepEqual(done.agent.steps.map(s=>s.id),['source','inspect','references','plan','subject','clean','shape','belly','outfit','skin','person','subject-color','background-color','color','check','deliver']);
+ assert.deepEqual(done.agent.steps.map(s=>s.id),['source','inspect','references','plan','subject','clean','shape','belly','outfit','skin','person','subject-color','background-color','color','check','repair','recheck','deliver']);
  assert.equal(f.bridge.images.length,2);assert.equal(done.result.stepId,'deliver');
 });
 

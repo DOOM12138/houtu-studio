@@ -1,4 +1,8 @@
 import {agentStepPicture} from '../public/workflow-pictures.js';
+import {recomposedPersonCheckpoint} from './agent-paint-detail.mjs';
+import {CONTOUR_BLEND_VERSION,contourEditMask} from '../lib/contour-blend.mjs';
+import {bodyRefinementEnabled} from './auto-body-preference.mjs';
+import {recomposeBodySequence} from './agent-body-compose.mjs';
 import path from 'node:path';import os from 'node:os';
 import {readFile,readdir,mkdir} from 'node:fs/promises';import {randomUUID,createHash} from 'node:crypto';import sharp from 'sharp';
 import {DESKTOP_PHOTO_PIXELS} from '../public/upload-limits.js';
@@ -11,7 +15,7 @@ import {lessonCards} from './scene-methods.mjs';
 import {usedTutorials} from './scene-methods.mjs';
 import {LocalRetouchAgent} from './local-retouch-agent.mjs';
 import {cloudInternalAction,cloudInternalPrompt,CLOUD_AGENT_VERSION} from './agent-cloud.mjs';
-import {agentOptions,agentSteps,agentActions,agentBudget,imageAction,AGENT_VERSION} from '../public/retouch-agent-options.js';
+import {AGENT_LOCAL_PAINT_REVISION,agentOptions,agentSteps,agentActions,agentBudget,imageAction,AGENT_VERSION} from '../public/retouch-agent-options.js';
 import {AGENT_KNOWLEDGE_VERSION,AGENT_TUTORIALS} from '../public/retouch-agent-knowledge.js';
 import {validateAgentPlan,compileAgentPrompt} from './agent-planning.mjs';
 import {executeAgentStep} from './agent-execution.mjs';
@@ -112,6 +116,7 @@ export class RetouchAgents{
    else if(action.id==='small'){const m=await sharp(await this.bytes(w.id,inputAsset)).metadata(),p=action.parameters,canvas=Buffer.alloc(m.width*m.height),person=subject?await sharp(await this.bytes(w.id,subject)).resize(m.width,m.height).removeAlpha().greyscale().raw().toBuffer():null,x0=Math.round((p.x-p.scale/2)*m.width),y0=Math.round((p.y-p.scale/2)*m.height),x1=Math.round((p.x+p.scale/2)*m.width),y1=Math.round((p.y+p.scale/2)*m.height),feather=Math.max(4,Math.round(Math.min(m.width,m.height)*.02));let selected=0;
     for(let y=Math.max(0,y0);y<Math.min(m.height,y1);y++)for(let x=Math.max(0,x0);x<Math.min(m.width,x1);x++){const a=Math.max(0,Math.min(1,Math.min(x-x0,x1-x,y-y0,y1-y)/feather));canvas[y*m.width+x]=Math.round(a*(person?255-person[y*m.width+x]:255));if(canvas[y*m.width+x]>20)selected++;}if(!selected)throw fail('小合成范围完全被主体保护覆盖，请在新分支调整位置。',409,'INPUT_REQUIRED');input.targetMask='data:image/png;base64,'+(await sharp(canvas,{raw:{width:m.width,height:m.height,channels:1}}).png().toBuffer()).toString('base64');
    }
+   if(bodyRefinementEnabled(w.config)&&!source.protectionMask&&['shape','belly'].includes(action.id)){const transition=await contourEditMask(await this.bytes(w.id,subject),input.selection);input.targetMask='data:image/png;base64,'+transition.bytes.toString('base64');input.task.contourBlend=CONTOUR_BLEND_VERSION;imageState.contourTransition={version:transition.version,radius:transition.radius,selection:transition.selection,sourceMaskAsset:subject};}
    while(this.render.capacity&&!this.render.capacity(run.owner)){this.guard(run);await wait(30);}this.guard(run);
    imageState={...imageState,submissionState:'submitting'};await this.partial(w.id,node.id,token,imageState);await this.workflows.mutate(w.id,current=>{current.reservations.find(r=>r.requestKey===requestKey).state='submitting';return {};});
    if(this.stopping(run)){imageState.submissionState='not-submitted';await this.partial(w.id,node.id,token,imageState);await this.workflows.mutate(w.id,current=>{current.reservations.find(r=>r.requestKey===requestKey).state='reserved';return {};});this.guard(run);}
@@ -143,7 +148,7 @@ export class RetouchAgents{
      if(mode==='manual')await this.workflows.mutate(childId,current=>{current.completedCommands||={};current.completedCommands[command.key]={step:command.step,completed:Date.now()};current.manualCommand=null;return {};});
     }catch(error){await this.workflows[this.stopping(run)||['AGENT_PAUSED','CONTENT_BLOCKED','INPUT_REQUIRED','UNKNOWN_CHILD','ARCHIVED_CHILD'].includes(error.code)?'interrupt':'fail'](childId,node.id,attempt.token,error.message).catch(()=>{});if(['CONTENT_BLOCKED','INPUT_REQUIRED','UNKNOWN_CHILD','ARCHIVED_CHILD'].includes(error.code))return {status:'awaiting_input',childWorkflowId:childId,message:error.message};if(this.stopping(run)||error.code==='AGENT_PAUSED')break;throw Object.assign(error,{workflowId:childId});}
     await context.onProgress?.({childWorkflowId:childId,currentStep:node.id,completed:executed});
-    if(['check','recheck'].includes(node.id)&&output.pass===false&&!w.acceptedChecks?.includes((await this.get(childId)).steps.find(n=>n.id===node.id).attempts.at(-1).id)){if(!(node.id==='check'&&w.config.autoRepair&&output.repairable&&output.severity==='minor'))return {status:'awaiting_review',childWorkflowId:childId,message:'成品检查需要你确认，可接受当前结果或从此步建立新分支。'};}
+    if(['check','recheck'].includes(node.id)&&output.pass===false&&!w.acceptedChecks?.includes((await this.get(childId)).steps.find(n=>n.id===node.id).attempts.at(-1).id)){if(!(node.id==='check'&&(w.config.localRepairPolicy&&output.repairDecision?.kind==='restore-source'||w.config.autoRepair&&output.repairable&&output.severity==='minor')))return {status:'awaiting_review',childWorkflowId:childId,message:output.repairDecision?.reason||'成品检查需要你确认，可接受当前结果或从此步建立新分支。'};}
     if(mode!=='auto')break;
    }
    w=await this.get(childId);const delivered=w.steps.find(s=>s.id==='deliver');if(completed(delivered)){const asset=await this.workflows.asset(childId,delivered.output.imageAsset);return {status:'done',childWorkflowId:childId,bytes:await readFile(asset.file),type:asset.type,...delivered.output};}
@@ -211,15 +216,30 @@ export class RetouchAgents{
  async branch(id,input={}){
   if(!UUID.test(input.requestKey||''))throw fail('重新生成需要稳定的分支请求编号。',400);const old=await this.get(id);
   if(input.sceneGuide!==undefined&&(!old.config.sceneGuide||input.step!=='references'||!input.sceneGuide))throw fail('角色／场景校正需从已有场景流程的找图步骤建立分支。',400);
-  const config=agentOptions({...old.config,...(input.sceneGuide?{sceneGuide:input.sceneGuide}:{}),...(input.mode?{mode:input.mode}:{}),...(input.provider?{provider:input.provider}:{}),...(input.planningModel!==undefined?{planningModel:input.planningModel}:{}),...(input.generationModel!==undefined?{generationModel:input.generationModel}:{}),...(input.hardwarePolicy!==undefined?{hardwarePolicy:input.hardwarePolicy,localAgentModel:input.localAgentModel||'auto'}:{}),...(input.maxImageSteps!==undefined?{maxImageSteps:input.maxImageSteps}:{})}),signature=hash({source:id,step:input.step,config,prompt:input.prompt?.trim()||null}),key=id+':'+input.requestKey;
+  if(input.promptRevision!==undefined&&(input.promptRevision!==AGENT_LOCAL_PAINT_REVISION||input.step!=='person'||!old.config.tasks.includes('paint')||old.config.style!=='cos'||old.config.paintLevel!==8))throw fail('新版面部指令仅可从已选COS厚涂8的人物步骤建立分支。',400);
+  const config=agentOptions({...old.config,...(input.promptRevision!==undefined?{promptRevision:input.promptRevision}:{}),...(input.sceneGuide?{sceneGuide:input.sceneGuide}:{}),...(input.mode?{mode:input.mode}:{}),...(input.provider?{provider:input.provider}:{}),...(input.planningModel!==undefined?{planningModel:input.planningModel}:{}),...(input.generationModel!==undefined?{generationModel:input.generationModel}:{}),...(input.hardwarePolicy!==undefined?{hardwarePolicy:input.hardwarePolicy,localAgentModel:input.localAgentModel||'auto'}:{}),...(input.maxImageSteps!==undefined?{maxImageSteps:input.maxImageSteps}:{})}),signature=hash({source:id,step:input.step,config,prompt:input.prompt?.trim()||null,...(input.composeOnly?{composeOnly:input.composeOnly}:{}),...(input.subjectMaskCandidate?{subjectMaskCandidate:input.subjectMaskCandidate}:{}),...(input.bodyComposeOnly?{bodyComposeOnly:input.bodyComposeOnly}:{}),...(input.bodySourceRepair?{bodySourceRepair:input.bodySourceRepair}:{})}),key=id+':'+input.requestKey;
   const pending=this.branching.get(key);if(pending){if(pending.signature!==signature)throw fail('同一分支编号不能用于不同参数。',400);return pending.promise;}const promise=this.branchInternal(id,input,{old,config,signature});this.branching.set(key,{signature,promise});try{return await promise;}finally{this.branching.delete(key);}
  }
- async branchInternal(id,{revision,step,requestKey,mode,prompt,planningModel,generationModel,acknowledgeUnknown=false}={},context){
+ async branchInternal(id,{revision,step,requestKey,mode,prompt,planningModel,generationModel,acknowledgeUnknown=false,composeOnly=null,subjectMaskCandidate=null,bodyComposeOnly=false,bodySourceRepair=null}={},context){
   const {old,config,signature}=context,project=await this.studio.get(old.projectId),photo=project.photos.find(p=>p.id===old.photoId);
   if(!agentBudget(config).withinLimit)throw fail('New route exceeds selected image budget',400);const recorded=old.branches?.[requestKey];if(recorded){if(recorded.signature!==signature)throw fail('同一分支编号不能更换步骤、模型或提示词。',400);if(photo?.workflowId!==recorded.parentWorkflowId)throw fail('分支已经建立，但当前照片位于其他版本，请在历史中恢复。');return {...recorded,alreadyBranched:true};}
   for(const version of photo?.versions||[]){const parent=await this.workflows.get(version),origin=parent.agentBranchOrigin;if(origin?.source!==id||origin.requestKey!==requestKey)continue;if(origin.signature!==signature)throw fail('已提交分支的参数与本次不同。',400);if(photo.workflowId!==parent.id)throw fail('已提交分支位于其他历史版本，请先恢复。');const childId=parent.agentChildren?.[old.parentStepId]?.childWorkflowId;if(!childId)throw fail('分支关联不完整，请检查工作流。');const receipt={childWorkflowId:childId,parentWorkflowId:parent.id,step,signature,recovered:true,requiresContinue:true};await this.workflows.mutate(id,w=>{w.branches||={};w.branches[requestKey]=receipt;return {};});return receipt;}
   if(this.active.has(id)||this.studio.active)throw fail('请先完成本步并暂停，再建立分支。');
   if(old.revision!==revision||photo?.workflowId!==old.parentPipelineId)throw fail('Agent或照片版本已变化，请刷新。');const index=old.steps.findIndex(s=>s.id===step);if(index<1||old.steps[index].deps.some(dep=>!completed(old.steps.find(s=>s.id===dep))))throw fail('请先完成此步之前的输入。');
+  if(bodySourceRepair&&!bodyComposeOnly)throw fail('Body source restoration requires compose-only review.',400);
+  if(bodyComposeOnly!==false&&bodyComposeOnly!==true)throw fail('身体重合成参数无效。',400);
+  let composition=null,bodyComposition=null;
+  if(bodyComposeOnly){if(composeOnly||subjectMaskCandidate)throw fail('身体重合成不能混用其他分支修复。',400);try{bodyComposition=await recomposeBodySequence(this,old,step,{sourceRepair:bodySourceRepair});}catch(error){throw fail(error.message,400);}}
+  if(subjectMaskCandidate){
+   if(step!=='subject'||!config.hardwarePolicy||(config.hardwarePolicy!=='cloud'&&this.compute(old)!=='cloud')||!UUID.test(subjectMaskCandidate.workflowId||'')||!/^[a-f0-9]{64}$/.test(subjectMaskCandidate.assetId||''))throw fail('候选主体蒙版只能从云端主体步骤建立分支并重新验证。',400);
+   const mask=await this.workflows.asset(subjectMaskCandidate.workflowId,subjectMaskCandidate.assetId),source=await this.workflows.asset(id,old.steps[0].output.imageAsset);
+   if(mask.type!=='image/png'||Math.abs(mask.width/mask.height-source.width/source.height)>.025)throw fail('候选主体蒙版必须是同画幅比例的PNG。',400);
+  }
+  if(composeOnly){
+   const person=old.steps.find(n=>n.id==='person'),job=this.render.getJob(composeOnly.jobId);
+   if(!job||job.id!==person?.output?.childJobId)throw fail('重合成任务不属于此人物步骤。',400);
+   try{composition=recomposedPersonCheckpoint(old,job,await this.workflows.get(job.workflowId),composeOnly,step);}catch(error){throw fail(error.message,400);}
+  }
   const previous=old.steps[index].output;if(previous?.requestKey&&['submitted','submitting'].includes(previous.submissionState)){const job=this.render.getJob(previous.childJobId);if(!job||['preparing','generating','cancelling'].includes(job.status)){if(!acknowledgeUnknown)throw fail('原图片请求结果尚未确定；另开分支可能再次消耗额度，请明确确认后再生成。',409,'ACK_UNKNOWN');}}
   if(prompt!==undefined&&(typeof prompt!=='string'||!prompt.trim()||prompt.length>3200||!imageAction(step)))throw fail('本步提示词需要1–3200字，仅可用于图像步骤。',400);
   if(config.hardwarePolicy==='hybrid')await this.provider(config,[]);let createdChild,parentId;
@@ -231,7 +251,10 @@ export class RetouchAgents{
    await this.studio.buildPhotoVersion(p,current,{recipe,reuse:true,untilStep:old.parentStepId});parentId=current.workflowId;const child=await this.workflows.create({kind:'retouch-agent',name:old.name+' · 从'+old.steps[index].name+'重做',parentId:id});createdChild=child.id;
    for(const name of await readdir(path.join(this.workflows.folder(id),'assets')))if(/^[a-f0-9]{64}$/.test(name))await this.workflows.copyAsset(id,child.id,name);
    const next={...clone(old),id:child.id,parentId:id,parentPipelineId:parentId,batchOrigin:old.batchId||old.batchOrigin||null,batchId:null,config,revision:0,created:Date.now(),updated:Date.now(),reservations:[],branches:{},manualCommand:null,completedCommands:{},acceptedChecks:[],userAcceptance:null,restoredBackup:false,branchOrigin:{workflowId:id,step,requestKey,signature}};
+   if(subjectMaskCandidate){const saved=await this.workflows.copyAsset(subjectMaskCandidate.workflowId,child.id,subjectMaskCandidate.assetId);next.subjectMaskCandidate={assetId:saved.id,sourceWorkflowId:subjectMaskCandidate.workflowId,sourceAsset:subjectMaskCandidate.assetId,forInputAsset:next.steps[0].output.imageAsset,requiresReview:true};}
    next.steps=old.steps.map((n,i)=>i<index?{...clone(n),token:null,attempts:[{id:randomUUID(),status:'done',started:Date.now(),ended:Date.now(),output:clone(n.output),artifacts:clone(n.artifacts),reusedFrom:{workflowId:id,step:n.id}}],message:'复用分支前检查点'}:{id:n.id,name:n.name,deps:clone(n.deps),status:'pending',attempts:[],output:null,artifacts:[],token:null,message:'新分支等待执行'});
+   if(composition){const saved=await this.workflows.copyAsset(composition.workflowId,child.id,composition.imageAsset),person=next.steps.find(n=>n.id==='person');person.output={...person.output,imageAsset:saved.id,compositionCheckpoint:composition};person.attempts[0].output=clone(person.output);person.artifacts=[{id:saved.id,type:'image',label:'复用原始AI图的局部保护重合成'}];person.message='继承已核对的合成检查点；没有重新生成AI图。';}
+   if(bodyComposition){let prior=next.steps[0].output.imageAsset;for(const corrected of bodyComposition){const saved=await this.workflows.putAsset(child.id,corrected.bytes,'image/png',{derivedImage:true}),n=next.steps.find(s=>s.id===corrected.step);n.output={...n.output,inputAsset:prior,imageAsset:saved.id,bodyCompositionCheckpoint:corrected.checkpoint};n.attempts[0].output=clone(n.output);n.artifacts=[{id:saved.id,type:'image',label:'复用已保存出图的身体合成修正'}];n.message='复用原始出图修正轮廓回贴，没有再次调用AI。';prior=saved.id;}}
    if(step==='references'&&config.sceneGuide&&JSON.stringify(old.config.sceneGuide)!==JSON.stringify(config.sceneGuide)){
     const inspection=next.steps.find(n=>n.id==='inspect'),out=inspection.output,oldProfile=out.sceneProfile,raw=out.analysis?.rawResponse?.sceneProfile;
     const profile=resolveSceneProfile(raw,config.sceneGuide,out.subjectPresent);profile.tones=oldProfile?.tones||null;
