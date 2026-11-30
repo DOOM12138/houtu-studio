@@ -17,7 +17,7 @@ try{
 }catch{}
 const $ = id => document.getElementById(id);
 const compactView=matchMedia('(max-width:700px)');
-let desk=null,csrf='',signedIn=false,imageRuntimeReady=true,boundBase='',rootMedia=null;
+let desk=null,csrf='',signedIn=false,imageRuntimeReady=true,boundBase='',rootMedia=null,loginStateEpoch=0;
 const isAndroid=Boolean(window.HoutuAndroid)||/Android/i.test(navigator.userAgent);
 const photos = [];
 const media = new Map();
@@ -1178,9 +1178,13 @@ async function readSource(file){
  return value.source;
 }
 async function loginState(){
- try{const v=await api('/api/state');signedIn=!!v.account;imageRuntimeReady=v.imageRuntime?.ready!==false;}catch{signedIn=false;}
+ const token=++loginStateEpoch;
+ try{const v=await api('/api/state');if(token!==loginStateEpoch)return;signedIn=!!v.account;imageRuntimeReady=v.imageRuntime?.ready!==false;}catch{if(token!==loginStateEpoch)return;signedIn=false;}
  desk?.sync();
 }
+const refreshConnectionState=()=>{signedIn=false;desk?.sync();void loginState();};
+window.addEventListener('houtu:connections-changed',refreshConnectionState);
+window.addEventListener('storage',event=>{if(event.key==='houtu-connections-updated')refreshConnectionState();});
 function fromSaved(saved){
  const photo=makePhoto(saved.id,saved.name,assetPath(saved.origin));
  return Object.assign(photo,saved,{diskRevision:saved.revision});

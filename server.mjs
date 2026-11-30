@@ -122,7 +122,10 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
   let critiqueActive = false;let portraitAuditControl=null,portraitAuditTask=null,isClosing=false,closingPromise=null;
   let login = null, loginStartedAt = 0;
   let loginError = '';
-  const runtimeBusy=()=>Boolean(active||activePackage||critiqueActive||studio?.active||studio?.archiving||mobileDownloads?.active||diagnostics.activeExports||workspace.active||layerProjects.active||imageImports.active||(clientPlatform==='android'&&login&&Date.now()-loginStartedAt<15*60*1000));
+  const workBusy=()=>Boolean(active||activePackage||critiqueActive||studio?.active||studio?.archiving||mobileDownloads?.active||diagnostics.activeExports||workspace.active||layerProjects.active||imageImports.active);
+  const loginBlocksExecution=()=>Boolean(login&&connections.view().selectedId==='official');
+  const runtimeBusy=()=>workBusy()||Boolean(clientPlatform==='android'&&loginBlocksExecution()&&Date.now()-loginStartedAt<15*60*1000);
+  const connectionBusy=()=>Boolean(workBusy()||managedJobs.size||creative.running.size||agents.active.size||isClosing);
   const platform=suppliedPlatform||new PlatformBrowser(directory);
   const creative=new CreativeService({workflows,bridge,platform,acquire:id=>{if(active||activePackage||critiqueActive||studio?.active||studio?.archiving)return false;active='creative-'+id;return true;},release:id=>{if(active==='creative-'+id)active=null;}});
   const jobWrites=new Map();
@@ -316,9 +319,9 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
     try{job=jobs.get(view.id);const w=await workflows.get(job.workflowId),generated=w.steps.find(n=>n.id==='generate');if(generated?.status!=='done'||!generated.output?.rawAsset)throw Error('原始出图尚未保存，请在子工作流确认生成状态。');await workflows.restart(w.id,'compose',w.revision);Object.assign(job,{runId:randomUUID(),status:'preparing',message:'复用AI原始图重新合成',localComposition:true,output:null,workflowToken:null,threadId:null,turnId:null,saving:null});managedJobs.delete(reservation);managedJobs.add(job.id);await persist(job);const runId=job.runId;Promise.resolve().then(async()=>{const raw=await workflows.asset(w.id,generated.output.rawAsset);await composeOutput(job,await readFile(raw.file),runId);await finish(job,'done','已复用原始出图完成合成',runId);}).catch(error=>finish(job,'error',friendlyError(error.message),runId)).catch(()=>{});return publicJob(job);}catch(error){if(job&&isRunning(job))await finish(job,'error',friendlyError(error.message));throw error;}finally{managedJobs.delete(reservation);}
   };
   studio=new StudioService({directory,workflows,adapter:{upscale:upscaleProcess,isBusy:()=>Boolean(active||activePackage||critiqueActive||managedJobs.size),startRetouch,findRequest:key=>{const job=findRequest(key);return job?publicJob(job):null;},getJob:id=>jobs.has(id)?publicJob(jobs.get(id)):null,recompose:recomposeManaged,authorize:async expected=>{if(!await bridge.account())throw Error('请先登录本站ChatGPT账号。');const control={account:expected};bridge.capture(control);return control.account;}}});await studio.load();
-  planner=new StudioPlanner({root:ROOT,studio,workflows,bridge,acquire:id=>{if(runtimeBusy()||login||isClosing)return false;active='planner-'+id;return true;},release:id=>{if(active==='planner-'+id)active=null;}});
+  planner=new StudioPlanner({root:ROOT,studio,workflows,bridge,acquire:id=>{if(runtimeBusy()||loginBlocksExecution()||isClosing)return false;active='planner-'+id;return true;},release:id=>{if(active==='planner-'+id)active=null;}});
   agents=new RetouchAgents({studio,workflows,bridge,platform,mask:agentMask,search:agentSearch,characterLookup:agentCharacterLookup,fetchAsset:agentFetchAsset,upscale:upscaleProcess,hardware:agentHardware||new AgentHardware(),localAgent:localRetouchAgent||new LocalRetouchAgent({root:ROOT,directory:path.join(directory,'local-agent')}),
-   acquirePrepare:id=>{if(runtimeBusy()||login||isClosing)return false;active='agent-'+id;return true;},releasePrepare:id=>{if(active==='agent-'+id)active=null;},
+   acquirePrepare:id=>{if(runtimeBusy()||loginBlocksExecution()||isClosing)return false;active='agent-'+id;return true;},releasePrepare:id=>{if(active==='agent-'+id)active=null;},
    render:{findRequest:key=>{const j=findRequest(key);return j?publicJob(j):null;},getJob:id=>jobs.has(id)?publicJob(jobs.get(id)):null,
     capacity:owner=>agents.owns(owner)&&studio.active?.projectId===owner.projectId&&!active&&!activePackage&&!critiqueActive&&managedJobs.size<2,
     start:async(owner,input,options)=>{if(!agents.owns(owner)||studio.active?.projectId!==owner.projectId||!studio.active.photoIds.includes(owner.photoId))throw Error('Agent执行授权已失效。');try{return await startRetouch(input,{...options,managed:true,isCancelled:()=>agents.cancelled(owner)});}catch(error){if(!findRequest(options.requestKey))error.submissionState='not-submitted';throw error;}},
@@ -588,10 +591,10 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
         if(!library.records.has(thumbnail[1]))await library.refresh(jobs,workflows);
         const file=await library.thumbnail(thumbnail[1],jobs,workflows),info=await stat(file);res.writeHead(200,{'Content-Type':'image/webp','Content-Length':info.size,'Cache-Control':'no-store'});await pipeline(createReadStream(file),res);return;
       }
-      if(route==='/api/connections'&&req.method==='GET')return json(res,200,{...connections.view(),busy:Boolean(runtimeBusy()||login||managedJobs.size||creative.running.size)});
+      if(route==='/api/connections'&&req.method==='GET')return json(res,200,{...connections.view(),busy:connectionBusy()});
       const connectionAction=/^\/api\/connections\/(save|select|remove|test)$/.exec(route);
       if(connectionAction&&req.method==='POST'){
-        if(runtimeBusy()||login||managedJobs.size||creative.running.size||agents.active.size||isClosing)return json(res,409,{error:'任务正在运行，请等待完成或暂停后再修改、切换或测试连接。'});
+        if(connectionBusy())return json(res,409,{error:'任务正在运行，请等待完成或暂停后再修改、切换或测试连接。'});
         active='connection-config';
         try{
           const input=await body(req,32768),action=connectionAction[1];
@@ -609,7 +612,7 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
       if(route==='/api/models'&&req.method==='GET'){
         try{
           const identity=JSON.stringify([connections.view().selectedId,connections.current()?.bindingId||null]);
-          if(!await bridge.account())return json(res,200,{signedIn:false,models:[],connection:connectionView(),message:'请先使用ChatGPT登录，再读取账号模型。'});
+          if(!await bridge.account())return json(res,200,{signedIn:false,models:[],connection:connectionView(),message:'当前选择官方 ChatGPT。可登录官方账号，或在连接设置中直接配置中转站与 API Key，无需官方登录。'});
           if(typeof bridge.models!=='function')return json(res,200,{signedIn:true,models:[],message:'当前客户端未提供模型列表，可使用客户端默认模型。'});
           const models=await bridge.models({refresh:url.searchParams.get('refresh')==='1'});
           if(identity!==JSON.stringify([connections.view().selectedId,connections.current()?.bindingId||null]))return json(res,409,{error:'连接来源已变化，请刷新模型列表后再选择。'});

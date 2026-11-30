@@ -33,8 +33,10 @@
   <div class="settings-content">
    <section id="accounts" class="settings-panel" aria-labelledby="accounts-title">
     <h2 id="accounts-title" class="settings-heading">账号与模型</h2>
+    <p class="hint">官方 ChatGPT 登录与中转站 API Key 可独立使用，任选一种。绑定中转站不需要先登录 ChatGPT。</p>
+    <div id="settings-connections" class="settings-group"></div>
     <div class="settings-group">
-     <h3>当前连接与官方登录</h3>
+     <h3>官方 ChatGPT 登录（可选）</h3>
      <p id="server-current" class="hint">正在确认登录状态…</p>
      <p id="settings-official-current" class="hint" hidden></p>
      <div class="settings-actions">
@@ -48,7 +50,6 @@
      <h3>默认模型</h3>
      <div id="settings-model"></div>
     </div>
-    <div id="settings-connections" class="settings-group"></div>
     <details id="server-accounts" class="settings-group"><summary>账号与连接记录 <span id="server-account-count"></span></summary><p class="hint">记录已确认的官方账号或已配置的中转身份。历史记录不代表现在仍有有效授权。</p><div id="server-account-list"></div></details>
    </section>
    <section id="storage" class="settings-panel" aria-labelledby="storage-title" hidden>

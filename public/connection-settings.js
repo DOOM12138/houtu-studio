@@ -6,7 +6,7 @@ export function mountConnectionSettings(mount,{onChange=()=>{}}={}){
  const button=(text,id,fn)=>{const n=node('button',text);n.type='button';n.id=id;n.onclick=fn;return n;};
  const paragraph=text=>{const p=node('p',text);p.className='hint';p.style.overflowWrap='anywhere';return p;};
  mount.style.minWidth='0';mount.replaceChildren(node('h3','中转站与整套连接'));
- mount.append(paragraph('每套连接单独保存地址和 Key；同一地址可以绑定不同 Key。整套切换后，新任务使用所选连接，已有任务保留原绑定。'));
+ mount.append(paragraph('无需登录 ChatGPT，可直接填写中转站地址和 API Key。每套连接单独保存；同一地址可以绑定不同 Key。整套切换后，新任务使用所选连接，已有任务保留原绑定。'));
  const current=paragraph('正在读取当前连接…');current.id='connection-current';
  const select=node('select');select.id='connection-select';select.style.width='100%';select.style.maxWidth='100%';select.style.minWidth='0';
  const status=paragraph('');status.id='connection-status';status.setAttribute('role','status');
@@ -53,8 +53,8 @@ export function mountConnectionSettings(mount,{onChange=()=>{}}={}){
  function edit(p){editing=p.id;name.value=p.name;url.value=p.baseUrl;key.value='';key.required=false;key.placeholder='留空保留已存 Key；输入新 Key 替换';analysis.value=p.analysisProtocol;image.value=p.imageProtocol;defaultModel.value=p.defaultModel||'';imageModel.value=image.value==='images-edits'?'':p.imageModel||'';heading.textContent='编辑中转连接';save.textContent='保存修改';cancel.hidden=false;disabled();name.focus();message('正在编辑“'+p.name+'”。已存 Key 不会回显。');}
  async function refresh(){
   const token=++epoch;
-  try{const [data,state]=await Promise.all([request('/api/connections'),request('/api/state')]);if(token!==epoch||stopped)return;
-   profiles=(Array.isArray(data.connections)?data.connections:[]).filter(p=>p.id!=='official');selectedId=data.selectedId||'official';runtimeBusy=Boolean(data.busy||state.connectionBusy||state.busy||state.activeJob||state.activeAnalysis||state.package?.status==='building');loaded=true;render();
+  try{const data=await request('/api/connections');if(token!==epoch||stopped)return;
+   profiles=(Array.isArray(data.connections)?data.connections:[]).filter(p=>p.id!=='official');selectedId=data.selectedId||'official';runtimeBusy=Boolean(data.busy);loaded=true;render();
   }catch(error){if(token!==epoch||stopped)return;loaded=false;message('连接配置暂时无法读取，请刷新重试。',true);disabled();}
  }
  async function perform(action){if(pending||runtimeBusy)return;pending=true;disabled();const submittedKey=key.value.trim();try{await action();}catch(error){message(String(error.message||'连接操作未完成。').split(submittedKey||'\u0000').join('[Key 已隐藏]'),true);await refresh();}finally{pending=false;disabled();}}

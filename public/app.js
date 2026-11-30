@@ -19,7 +19,7 @@ let state = {}, sourceData = '', currentJob = null, timer = null, historyJobs = 
 const aiOptionHistory=new EditHistory(100);let aiOptionReady=false;
 let lastAiResultKey='';let aiHistoryRestoring=false,aiHistoryBusy=false,aiRedoJobs=[],aiUndoParent=null;
 let aiDesk=null,restoringDesk=false,restoreDeskModel=()=>{};
-let checking = false, busy = false,portraitChecking=false,portraitTaskType='';
+let checking = false, busy = false,portraitChecking=false,portraitTaskType='',stateRefreshEpoch=0;
 let operation = 'full-body', toolFilter = '全部', selection = null, selecting = false, parentId = null;
 let sourceMeta = null, dragStart = null, previousSelection = null, compiledVersion = 0;
 let sourceReference = null, sourceObjectUrl = null,sourceFileBlob=null,sourceFileRevision=0,restoringSources=0;
@@ -197,12 +197,15 @@ function updateControls() {
   $('action-hint').textContent = packing ? '正在打包便携版，完成后可以继续精修。' : working ? '请保持网站与本机服务运行。' : !hasSource() ? '先上传完整人物原图。' : !state.account ? (state.connection?.kind==='relay'?'请先在连接设置中配置当前中转连接。':'登录 ChatGPT 后即可开始。') : selection ? '只重绘选区，选区外保留原图。' : !custom && operation === 'full-body' && !selectedAreas().length ? '请至少选择一个精修部位。' : '按所选功能精修，保留原图取景。';
 }
 
-async function refreshState() {
-  if (checking) return;
+async function refreshState(force=false) {
+  if (checking&&!force) return;
+  const token=++stateRefreshEpoch;
   checking = true;
   try {
     const identity=value=>JSON.stringify([value.connection?.id,value.connection?.bindingId,value.account?.kind,value.account?.id,value.account?.email]);const accountBefore=identity(state);
-    state = await api('/api/state');
+    const nextState=await api('/api/state');
+    if(token!==stateRefreshEpoch)return;
+    state = nextState;
     if(accountBefore!==identity(state))modelPicker.reload(true);
     const relay=state.connection?.kind==='relay'||state.account?.kind==='relay';
     $('account').textContent = relay?'中转 API · '+(state.account?.label||state.connection?.name||'尚未配置'):state.account ? `${state.account.email || '已连接 ChatGPT'} · ${String(state.account.plan||'unknown').toUpperCase()}` : '尚未登录';
@@ -218,8 +221,8 @@ async function refreshState() {
     if (state.package && !packageJob) { renderPackage(state.package); if (state.package.status === 'building') watchPackage(); }
     if (!currentJob && state.activeJob && !aiDesk?.active()) await restoreJob(state.activeJob);
     updateControls();
-  } catch { showConnection('本机服务未连接。请双击项目中的「启动网站.cmd」，然后刷新此页面。'); }
-  finally { checking = false; }
+  } catch { if(token===stateRefreshEpoch)showConnection('本机服务未连接。请双击项目中的「启动网站.cmd」，然后刷新此页面。'); }
+  finally { if(token===stateRefreshEpoch)checking = false; }
 }
 
 function showConnection(text, link) {
@@ -255,8 +258,8 @@ $('theme').addEventListener('click', () => {
   try { localStorage.setItem('paint-theme', next); } catch { /* Optional preference storage. */ }
   drawSelection();
 });
-window.addEventListener('houtu:connections-changed',()=>void refreshState());
-window.addEventListener('storage',event=>{if(event.key==='houtu-connections-updated')void refreshState();});
+window.addEventListener('houtu:connections-changed',()=>void refreshState(true));
+window.addEventListener('storage',event=>{if(event.key==='houtu-connections-updated')void refreshState(true);});
 try { document.documentElement.dataset.theme = localStorage.getItem('paint-theme') || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light'); } catch {}
 
 function splitMode(){photoView.setMode('side');}
