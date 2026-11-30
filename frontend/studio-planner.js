@@ -41,7 +41,7 @@ export function createStudioPlanner({mount,api,context,notify,onApplied,onRecipe
  async function start(continuous){
   executionTicket++;cancelled=false;autoRun=false;submitting=true;controls();await detect();if(!capability)throw Error('请重试电脑能力检测后再规划。');const c=context();if(!c.project||!c.photoIds.length||c.photoIds.length>5)throw Error('请选择1–5张照片。');
   const chosenTasks=[...taskInputs].filter(([,v])=>v.checked).map(([id])=>id);if(!chosenTasks.length)throw Error('请选择需要安排的任务。');
-  const input={provider:provider.value,revision:c.project.revision,photoIds:[...c.photoIds],tasks:chosenTasks,style:style.value,paintLevel:Number(level.value),tone:tone.value,maxAiSteps:Number(budget.value),goal:goal.value,analysisModel:analysisModel.value,generationModel:c.generationModel};
+  const input={provider:provider.value,...connectionInput(analysisModel),revision:c.project.revision,photoIds:[...c.photoIds],tasks:chosenTasks,style:style.value,paintLevel:Number(level.value),tone:tone.value,maxAiSteps:Number(budget.value),goal:goal.value,analysisModel:analysisModel.value,generationModel:c.generationModel};
   const decision=await api('/api/studio/projects/'+c.project.id+'/planning-preflight',input);message(decision.reason);
   if(decision.provider==='local'){
    localBusy=true;controls();const values=[];
@@ -85,7 +85,7 @@ export function createStudioPlanner({mount,api,context,notify,onApplied,onRecipe
   }
   const commands=node('div',null,'studio-actions');
   if(view.status==='ready'){for(const [id,title,run]of [['planner-apply','应用各张独立方案',false],['planner-apply-run','应用并连续处理',true]]){const b=node('button',title,run?'primary':null);b.id=id;b.type='button';b.disabled=working;b.onclick=()=>perform(()=>apply(run));commands.append(b);}message('方案已保存，规划本身没有生成图片。应用后可整组撤销。');}
-  else if(['error','interrupted'].includes(view.status)){const b=node('button','从未完成的分析继续');b.id='planner-retry';b.type='button';b.onclick=()=>perform(async()=>{autoRun=false;await api('/api/studio/plans/'+planId+'/retry',{});await poll();});commands.append(b);message(view.steps.find(s=>['error','interrupted'].includes(s.status))?.message||'分析未完成，可从本步继续。',true);}
+  else if(['error','interrupted'].includes(view.status)){const b=node('button','从未完成的分析继续');b.id='planner-retry';b.type='button';b.onclick=()=>perform(async()=>{autoRun=false;await api('/api/studio/plans/'+planId+'/retry',connectionInput(analysisModel));await poll();});commands.append(b);message(view.steps.find(s=>['error','interrupted'].includes(s.status))?.message||'分析未完成，可从本步继续。',true);}
   else if(view.status==='running')message(view.steps.find(s=>s.status==='running')?.message||'正在分析照片，图片生成尚未开始…');
   else if(view.status==='applied')message('方案已应用。照片工作流保留每一步产物，运行与恢复请进入“工作流”面板。');
   results.append(commands);controls();
@@ -102,3 +102,5 @@ export function createStudioPlanner({mount,api,context,notify,onApplied,onRecipe
  cancel.onclick=()=>{cancelled=true;autoRun=false;void stop().catch(error=>message(error.message,true));};
  update();return {update};
 }
+
+function connectionInput(picker){const c=picker?.connection;return c?{connection:{id:c.id,bindingId:c.bindingId,kind:c.kind}}:{}}

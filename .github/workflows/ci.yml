@@ -14,6 +14,7 @@ jobs:
       - run: npm run check
       - run: node scripts/project-node.mjs scripts/schedule-checks/check.mjs --self-test
       - run: npm test
+      - run: npm run test:connections-ui
       - run: npm run test:studio-ui
       - run: npm run test:culling-ui
       - run: npm run test:picture-preview-ui

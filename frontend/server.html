@@ -34,8 +34,9 @@
    <section id="accounts" class="settings-panel" aria-labelledby="accounts-title">
     <h2 id="accounts-title" class="settings-heading">账号与模型</h2>
     <div class="settings-group">
-     <h3>ChatGPT 连接</h3>
+     <h3>当前连接与官方登录</h3>
      <p id="server-current" class="hint">正在确认登录状态…</p>
+     <p id="settings-official-current" class="hint" hidden></p>
      <div class="settings-actions">
       <button id="settings-login" type="button">登录 ChatGPT</button>
       <button id="settings-logout" type="button" hidden>退出登录</button>
@@ -47,7 +48,8 @@
      <h3>默认模型</h3>
      <div id="settings-model"></div>
     </div>
-    <details id="server-accounts" class="settings-group"><summary>ChatGPT 账号记录 <span id="server-account-count"></span></summary><p class="hint">记录已确认的邮箱、套餐与使用时间。历史记录不代表现在仍有有效授权。</p><div id="server-account-list"></div></details>
+    <div id="settings-connections" class="settings-group"></div>
+    <details id="server-accounts" class="settings-group"><summary>账号与连接记录 <span id="server-account-count"></span></summary><p class="hint">记录已确认的官方账号或已配置的中转身份。历史记录不代表现在仍有有效授权。</p><div id="server-account-list"></div></details>
    </section>
    <section id="storage" class="settings-panel" aria-labelledby="storage-title" hidden>
     <div class="section-head"><h2 id="storage-title" class="settings-heading">存储与档案</h2><button id="refresh-server" type="button">刷新记录</button></div>

@@ -58,6 +58,8 @@ export const PAINT_LEVELS = [
  {level:6,name:'深层厚涂',description:'体积更深，细节和边缘干净。',instruction:'厚涂程度6/10：用更深的中间调、核心阴影与环境反光塑造面部、发束和衣料体积。强化眼妆和原有材质的层次，保持关键五官、纹样、接缝和现场光向。'},
  {level:7,name:'鲜明塑形',description:'面部体积与主发束层次鲜明。',instruction:'厚涂程度7/10：沿原光向强化眼窝、鼻颊和主发束的转折，保留原眼型、眼妆设计与细纹。'},
  {level:8,name:'强质感厚涂',description:'明显颊鼻体积、眼神和分束高光。',instruction:'厚涂程度8/10：层次清楚的颊鼻塑形、清晰眼神与收束的发束反光，原有材质和光影仍可辨。'},
+ {level:9,name:'强化层面',description:'鼻颊转面与发束叠压更鲜明，原细节仍清楚。',instruction:'厚涂程度9/10：在8档基础上进一步组织鼻侧、颧面至颊下的连续转面，强化大中发束和衣料的明暗层级及叠压关系。保持原眼唇几何、角色设计、现场光向和可见细纹，不用黑沟、白色孤岛或全局锐化替代塑形。'},
+ {level:10,name:'完整强厚涂',description:'最高档的完整体积与材质塑造，保留身份与有效细节。',instruction:'厚涂程度10/10：以最高档完整组织面部、发束和衣料的形体与材质，大中小层次清楚，软硬边缘有序，体积鲜明连贯。保留原眼唇边缘、妆理、细发和现场光色；不换脸、不改媒介、不抹糊，也不以粗刷纹、乱线、油亮高光或大面积黑白反差冒充强度。'},
 ];
 export function normalizePaintLevel(value, strength = 'light') {
   const level = value === undefined ? ({light:2,balanced:5,rich:6}[strength] ?? 2) : value;

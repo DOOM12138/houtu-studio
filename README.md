@@ -10,7 +10,7 @@
 
 修图Agent支持按真实显卡／专用显存和可用内存自动选择：低配与手机使用纯云端AI，合格Windows电脑按需准备本地Qwen3-VL视觉Agent参与调度与检查，并用云端出图和复核。模型／GPU证明、实际输入及回退原因进入工作流；权重不捆入安装包。详见[显卡路由说明](public/docs/RETOUCH_AGENT.md)。
 
-精修整个人物的个人本机网站，支持二次元厚涂、COS 质感厚涂、保留原画风与自然摄影精修。使用 **ChatGPT 账号的官方 Codex 登录**，不要求 OpenAI API Key。
+精修整个人物的个人本机网站，支持二次元厚涂、COS 质感厚涂、保留原画风与自然摄影精修。默认使用 **ChatGPT 账号的官方 Codex 登录**，不要求 OpenAI API Key；也可在设置中保存并明确切换独立的中转站 Key 连接。配置与接口范围见[AI 连接说明](public/docs/AI_CONNECTIONS.md)。
 
 ## GitHub 全功能更新（1.24）
 

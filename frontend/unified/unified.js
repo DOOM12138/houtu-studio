@@ -1280,7 +1280,7 @@ async function acceptAdvanced(ref,label,identity){
 const tools=createWorkbenchTools({mount:$('advancedTools'),api,pin:()=>currentPhoto()?pinVisible():null,
  identify:workbenchIdentity,accept:acceptAdvanced,announce,onSettings:goSettings});
 const deskMount=$('unified-ai');
-desk=createAiDesk({mount:deskMount,api,state:()=>({name:currentPhoto()?.name,hasPhoto:!!activeMedia,signedIn,busy:ui.exporting||!imageRuntimeReady,model:selectedModel(),validModel:picker.valid()}),
+desk=createAiDesk({mount:deskMount,api,state:()=>({name:currentPhoto()?.name,hasPhoto:!!activeMedia,signedIn,busy:ui.exporting||!imageRuntimeReady,model:selectedModel(),connection:picker.connection,validModel:picker.valid()}),
   pin:pinVisible,pinDisplayed:pinVisible,showPicture:receivePicture,recordPicture:receivePicture,owns:ref=>currentPhoto()&&indexFor(currentPhoto(),ref)>=0,setClassic(){},login:signIn,modelElement:()=>modelGroup,
   savedRuns:()=>currentPhoto()?.runs,remember:(mode,id)=>{const p=currentPhoto();if(!p||p.metadataOnly||p.runs?.[mode]===id)return;p.runs||={};if(id)p.runs[mode]=id;else delete p.runs[mode];safeDraft(p);}});
 $('file').accept=IMAGE_ACCEPT;

@@ -1,3 +1,4 @@
+import {observeConnectionRequests} from './helpers/client-connection-observer.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -18,7 +19,7 @@ await ctx.addInitScript(()=>{
  const encode=HTMLCanvasElement.prototype.toBlob;HTMLCanvasElement.prototype.toBlob=function(...args){counts.encode++;return encode.apply(this,args);};
  const native=window.fetch;window.fetch=(url,init)=>{if(init?.method==='POST'&&String(url).includes('/ai-runs'))counts.posts++;return native(url,init);};
 });
-const page=await ctx.newPage();page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
+const page=await ctx.newPage();const bindingChecks=observeConnectionRequests(page);page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
 const privateSample=process.env.HOUTU_PRIVATE_EXPORT_FIXTURE==='1';
 const png=privateSample?await sharp('data/private-regression/cos-export.jpg').png().toBuffer():
  await sharp({create:{width:320,height:240,channels:3,background:'#8b8491'}}).png().toBuffer();
@@ -39,7 +40,7 @@ try{
  await page.waitForFunction(()=>document.querySelector('#ioState')?.textContent==='本机草稿');await page.locator('[data-section=ai]').click();
  const before=await page.evaluate(()=>{window.stageIdentity=document.querySelector('#stage');return {...window.uiProbe,zoom:document.querySelector('#zoomLabel').value,url:location.href};});
  await page.locator('#desk-mode-semi').click();await selectTool('soft-glow','柔光');await selectTool('lighting','人物光影');
- await page.locator('#desk-mode-auto').click();assert.ok(await page.locator('#desk-auto-comprehensive').isChecked());assert.ok(await page.locator('#desk-auto-body-refinement').isChecked());await page.locator('#desk-auto-comprehensive').uncheck();assert.ok(await page.locator('#desk-auto-body-refinement').isDisabled());await page.locator('#desk-auto-comprehensive').check();assert.ok(await page.locator('#desk-auto-body-refinement').isEnabled());await page.locator('#desk-auto-goal').fill('轻柔瘦腿并整理衣褶');await page.locator('#desk-auto-paint').check();await page.locator('#desk-paint-style').selectOption('anime');const paintScope=page.getByRole('combobox',{name:'厚涂范围'});assert.equal(await paintScope.inputValue(),'portrait');await paintScope.selectOption({label:'全身厚涂'});assert.equal(await paintScope.inputValue(),'full-body');assert.equal(await page.locator('#desk-paint-style').inputValue(),'anime');const level=page.getByRole('spinbutton',{name:'厚涂程度 1–8'});await level.fill('');assert.ok(await page.locator('#desk-start').isDisabled());await level.fill('8');assert.ok(!await page.locator('#desk-start').isDisabled());await level.fill('9');assert.ok(await page.locator('#desk-start').isDisabled());await page.locator('#desk-auto-paint').uncheck();await page.locator('#desk-mode-semi').click();
+ await page.locator('#desk-mode-auto').click();assert.ok(await page.locator('#desk-auto-comprehensive').isChecked());assert.ok(await page.locator('#desk-auto-body-refinement').isChecked());await page.locator('#desk-auto-comprehensive').uncheck();assert.ok(await page.locator('#desk-auto-body-refinement').isDisabled());await page.locator('#desk-auto-comprehensive').check();assert.ok(await page.locator('#desk-auto-body-refinement').isEnabled());await page.locator('#desk-auto-goal').fill('轻柔瘦腿并整理衣褶');await page.locator('#desk-auto-paint').check();await page.locator('#desk-paint-style').selectOption('anime');const paintScope=page.getByRole('combobox',{name:'厚涂范围'});assert.equal(await paintScope.inputValue(),'portrait');await paintScope.selectOption({label:'全身厚涂'});assert.equal(await paintScope.inputValue(),'full-body');assert.equal(await page.locator('#desk-paint-style').inputValue(),'anime');const level=page.getByRole('spinbutton',{name:'厚涂程度 1–10'});await level.fill('');assert.ok(await page.locator('#desk-start').isDisabled());for(const n of [8,9,10]){await level.fill(String(n));assert.ok(!await page.locator('#desk-start').isDisabled());}await level.fill('11');assert.ok(await page.locator('#desk-start').isDisabled());await page.locator('#desk-auto-paint').uncheck();await page.locator('#desk-mode-semi').click();
  const after=await page.evaluate(()=>({...window.uiProbe,zoom:document.querySelector('#zoomLabel').value,url:location.href,same:window.stageIdentity===document.querySelector('#stage')}));
  assert.equal(after.same,true);for(const key of ['decode','encode','posts','renders','zoom','url'])assert.equal(after[key],before[key],key);
  assert.equal(f.bridge.images.length,0);assert.equal(f.bridge.reads.length,0);
@@ -167,6 +168,6 @@ try{
  const exported=page.waitForEvent('download',{timeout:90000});await page.locator('#doExport').click();
  const geometry=await sharp(await (await exported).path()).metadata();
  assert.deepEqual([geometry.width,geometry.height],[8256,5504]);
- assert.deepEqual(errors,[]);console.log(JSON.stringify({pass:true,realGenerations:0,semiSingleStep:true,restoredNoResubmit:true,exactChainedSource:true,fullAuto:true,modeSwitchNoImageIO:true,sameCanvas:true,editAfterAi:true,display320:true,legacySingleTool:true}));
+ bindingChecks.assert((await(await fetch(f.origin+'/api/models')).json()).connection,["deskPrepare","deskAdvance"]);assert.deepEqual(errors,[]);console.log(JSON.stringify({pass:true,realGenerations:0,semiSingleStep:true,restoredNoResubmit:true,exactChainedSource:true,fullAuto:true,modeSwitchNoImageIO:true,sameCanvas:true,editAfterAi:true,display320:true,legacySingleTool:true}));
 }catch(e){console.error('URL',page.url(),'pageerrors',errors,'notice',await page.locator('.desk-notice').allTextContents(),'status',await page.locator('#ioState').allTextContents());await page.screenshot({path:path.join(out,'failure.png')});throw e;}
 finally{await ctx.close();await browser.close();await f.close();}

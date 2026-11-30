@@ -36,16 +36,17 @@ const promptPanel=$('prompt-workshop');promptPanel.open=false;document.querySele
 const editorShortcuts=document.createElement('div');editorShortcuts.className='editor-shortcuts';const promptShortcut=document.createElement('button');promptShortcut.type='button';promptShortcut.textContent='编辑提示词';promptShortcut.onclick=()=>{promptPanel.open=true;promptPanel.scrollIntoView({behavior:'smooth',block:'start'});$('prompt').focus({preventScroll:true});};editorShortcuts.append(promptShortcut);document.querySelector('.workspace-toolbar').append(editorShortcuts);
 const aiUndoButton=document.createElement('button'),aiRedoButton=document.createElement('button'),aiHistoryLink=document.createElement('button');aiUndoButton.id='ai-undo';aiRedoButton.id='ai-redo';for(const button of [aiUndoButton,aiRedoButton,aiHistoryLink])button.type='button';aiUndoButton.textContent='撤销本轮成品';aiRedoButton.textContent='重做成品';aiUndoButton.title='Ctrl+Z · 恢复本轮输入，不调用AI';aiRedoButton.title='Ctrl+Shift+Z / Ctrl+Y · 打开保存的成品';aiHistoryLink.textContent='历史记录';aiUndoButton.onclick=undoAi;aiRedoButton.onclick=redoAi;aiHistoryLink.onclick=()=>document.querySelector('.history-section').scrollIntoView({behavior:'smooth',block:'start'});editorShortcuts.append(aiUndoButton,aiRedoButton,aiHistoryLink);
 const modelPicker=createModelPicker({mount:$('model-picker'),onChange:optionsChanged});
+const connectionOption=()=>{const c=modelPicker.connection;return c?{connection:{id:c.id,bindingId:c.bindingId,kind:c.kind}}:{};};
 const hasSource = () => Boolean(sourceData || sourceReference);
 
 const selectedAreas = () => [...document.querySelectorAll('[name="area"]:checked')].map(el => el.value);
-const editOptions = () => ({ operation: $('prompt-mode').value === 'custom' ? 'custom' : operation, style: $('edit-style').value, model:modelPicker.value, prompt: $('prompt').value, promptMode: $('prompt-mode').value,
+const editOptions = () => ({ operation: $('prompt-mode').value === 'custom' ? 'custom' : operation, style: $('edit-style').value, model:modelPicker.value,...connectionOption(), prompt: $('prompt').value, promptMode: $('prompt-mode').value,
   task:featureTools.options(),...featureTools.target(),references:featureTools.references(),strength: document.querySelector('[name="strength"]:checked').value, paintLevel:Number($('paint-level').value), preserve: $('preserve').checked,
   belly:bellyOptions({level:Number($('belly-level').value),fabric:$('belly-fabric').value,transition:$('belly-transition').value,scope:$('belly-scope').value},operation),scene:sceneTools.options(),areas: operation==='portrait-polish'?Object.entries(portraitTools.options().levels).filter(([,n])=>n>0).map(([id])=>id):selectedAreas(), selection, parentId,...(operation==='portrait-polish'?{portrait:portraitTools.options()}:{}) });
 const featureTools=createFeatureTools({getOperation:()=>$('prompt-mode').value==='custom'?'custom':operation,getAreas:()=>({areas:selectedAreas(),...(operation==='portrait-polish'?{portrait:portraitTools.options()}:{})}),getImage:()=>$('source'),getSource:()=>sourceReference?{source:sourceReference}:{image:sourceData},api,onBusy:value=>{portraitChecking=value;portraitTaskType=value?'target':'';updateControls();},getTool:()=>PRESETS.find(p=>p.id===operation),onChange:optionsChanged,feedback});
 $('source').addEventListener('load',()=>{featureTools.refresh();updateControls();});
 const sceneTools=createSceneTools({getImage:()=>$('source'),onChange:optionsChanged,onBusy:value=>{portraitChecking=value;portraitTaskType=value?'mask':'';updateControls();},feedback});
-const portraitTools=createPortraitTools({api,getImage:()=>$('source'),getSource:()=>({...((sourceReference)?{source:sourceReference}:{image:sourceData}),model:modelPicker.value}),onChange:optionsChanged,onBusy:(value,type)=>{portraitChecking=value;portraitTaskType=type||'';updateControls();},feedback});
+const portraitTools=createPortraitTools({api,getImage:()=>$('source'),getSource:()=>({...((sourceReference)?{source:sourceReference}:{image:sourceData}),model:modelPicker.value,...connectionOption()}),onChange:optionsChanged,onBusy:(value,type)=>{portraitChecking=value;portraitTaskType=type||'';updateControls();},feedback});
 
 function renderTools() {
   const query = $('tool-search').value.trim().toLowerCase();
@@ -193,20 +194,23 @@ function updateControls() {
   $('selection-canvas').classList.toggle('selecting', selecting && !working);
   $('review-result').hidden=!currentJob?.outputUrl;$('review-result').href='/lab/?job='+encodeURIComponent(currentJob?.id||'');$('reuse-result').hidden = !currentJob?.outputUrl || working;$('portrait-rollback').hidden=!currentJob?.sourceUrl||working;$('portrait-panel').inert=working;$('task-panel').inert=working||custom;$('target-panel').inert=working||custom;$('cos-head-scope').disabled=working||!hasSource();$('target-recompose').disabled=working||!currentJob?.rawAsset;$('task-recompose').disabled=working||!currentJob?.rawAsset||currentJob.operation!=='detail-upscale';
   document.querySelector('.studio').classList.toggle('busy', working);
-  $('action-hint').textContent = packing ? '正在打包便携版，完成后可以继续精修。' : working ? '请保持网站与本机服务运行。' : !hasSource() ? '先上传完整人物原图。' : !state.account ? '登录 ChatGPT 后即可开始。' : selection ? '只重绘选区，选区外保留原图。' : !custom && operation === 'full-body' && !selectedAreas().length ? '请至少选择一个精修部位。' : '按所选功能精修，保留原图取景。';
+  $('action-hint').textContent = packing ? '正在打包便携版，完成后可以继续精修。' : working ? '请保持网站与本机服务运行。' : !hasSource() ? '先上传完整人物原图。' : !state.account ? (state.connection?.kind==='relay'?'请先在连接设置中配置当前中转连接。':'登录 ChatGPT 后即可开始。') : selection ? '只重绘选区，选区外保留原图。' : !custom && operation === 'full-body' && !selectedAreas().length ? '请至少选择一个精修部位。' : '按所选功能精修，保留原图取景。';
 }
 
 async function refreshState() {
   if (checking) return;
   checking = true;
   try {
-    const accountBefore=state.account?(state.account.email||'signed-in'):null;
+    const identity=value=>JSON.stringify([value.connection?.id,value.connection?.bindingId,value.account?.kind,value.account?.id,value.account?.email]);const accountBefore=identity(state);
     state = await api('/api/state');
-    if(accountBefore!==(state.account?(state.account.email||'signed-in'):null))modelPicker.reload(true);
-    $('account').textContent = state.account ? `${state.account.email || '已连接 ChatGPT'} · ${state.account.plan.toUpperCase()}` : '尚未登录';
-    $('login').hidden = Boolean(state.account);
-    $('logout').hidden = !state.account;
-    $('login').textContent = state.loginPending ? '继续登录 ChatGPT' : '使用 ChatGPT 登录';
+    if(accountBefore!==identity(state))modelPicker.reload(true);
+    const relay=state.connection?.kind==='relay'||state.account?.kind==='relay';
+    $('account').textContent = relay?'中转 API · '+(state.account?.label||state.connection?.name||'尚未配置'):state.account ? `${state.account.email || '已连接 ChatGPT'} · ${String(state.account.plan||'unknown').toUpperCase()}` : '尚未登录';
+    $('account').style.overflowWrap='anywhere';$('account').style.minWidth='0';
+    $('login').hidden = relay?Boolean(state.officialAccount):Boolean(state.account);
+    $('logout').hidden = relay?!state.officialAccount:!state.account;
+    $('login').textContent = state.loginPending ? '继续官方 ChatGPT 登录' : relay?'官方 ChatGPT 登录':'使用 ChatGPT 登录';
+    $('logout').textContent='退出官方登录';
     const note = (state.imageRuntime?.ready===false?state.imageRuntime.message:'') || state.serviceError || state.loginError;
     if (note) showConnection(note);
     else if (!state.loginPending) $('connection').hidden = true;
@@ -234,14 +238,14 @@ $('login').addEventListener('click', async () => {
   try {
     const { authUrl } = await api('/api/login', {});
     if (popup) popup.location.replace(authUrl);
-    showConnection('请在 OpenAI 官方页面完成登录，完成后回到这里即可。', authUrl);
+    showConnection('请在 OpenAI 官方页面完成登录，完成后回到这里即可。'+(state.connection?.kind==='relay'?'当前中转连接不会随官方登录切换。':''), authUrl);
     state.loginPending = true;
     $('login').textContent = '继续登录 ChatGPT';
   } catch (error) { popup?.close(); feedback(error.message); }
   finally { $('login').disabled = false; }
 });
 $('logout').addEventListener('click', async () => {
-  try { await api('/api/logout', {}); state.account = null; await refreshState(); feedback('已退出本站的 ChatGPT 连接。', true); }
+  try { await api('/api/logout', {}); if(state.account?.kind!=='relay')state.account = null; await refreshState(); feedback('已退出本站的官方 ChatGPT 登录；中转配置保持。', true); }
   catch (error) { feedback(error.message); }
 });
 
@@ -251,6 +255,8 @@ $('theme').addEventListener('click', () => {
   try { localStorage.setItem('paint-theme', next); } catch { /* Optional preference storage. */ }
   drawSelection();
 });
+window.addEventListener('houtu:connections-changed',()=>void refreshState());
+window.addEventListener('storage',event=>{if(event.key==='houtu-connections-updated')void refreshState();});
 try { document.documentElement.dataset.theme = localStorage.getItem('paint-theme') || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light'); } catch {}
 
 function splitMode(){photoView.setMode('side');}
@@ -645,7 +651,7 @@ function installDeskInspector(){
  restoreDeskModel=()=>pickerMarker.after(pickerNode);
  aiDesk=createAiDesk({mount:rail,api,pin:pinAIInput,classic:showClassic,showPicture:paintDeskPicture,
   modelElement:()=>{pickerGroup.append(pickerNode);return pickerGroup;},
-  state:()=>({hasPhoto:hasSource(),signedIn:!!state.account,busy:busy||portraitChecking||packageJob?.status==='building'||running(currentJob?.status),name:$('file-name').textContent||'AI照片',model:modelPicker.value,validModel:modelPicker.valid()}),
+  state:()=>({hasPhoto:hasSource(),signedIn:!!state.account,busy:busy||portraitChecking||packageJob?.status==='building'||running(currentJob?.status),name:$('file-name').textContent||'AI照片',model:modelPicker.value,connection:modelPicker.connection,validModel:modelPicker.valid()}),
   setClassic(value){legacy.hidden=!value;if(!value){document.documentElement.dataset.deskMode='flow';const holder=$('desk-classic-info');if(holder)holder.hidden=false;}}
  });
  const link=document.createElement('a');link.id='desk-classic-info';link.className='desk-unified-link';link.href='/workbench/?panel=ai';link.textContent='单画布修图工作台';rail.append(link);link.hidden=true;

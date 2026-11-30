@@ -128,7 +128,7 @@ export class StudioPlanner{
       data=await this.bridge.analyzeImages(files,prompt,c);this.guard(c);
      }
      if(JSON.stringify(data).length>256000)throw fail('规划返回内容过大，请从本步重试。',400);
-     const item={...checkedProposal(data,options,photo),analysis:{provider:source.provider,engine:source.provider==='local'?'mediapipe-browser+task-rules-v1':'chatgpt',model:source.provider==='local'?'selfie-multiclass+face-landmarker':options.analysisModel,resolvedModel:source.provider==='chatgpt'?c.resolvedModel||null:null,account:source.provider==='chatgpt'?accountSnapshot(c.account):null,promptVersion:PLANNING_VERSION,compiledPrompt:prompt,rawProposal:clone(data),observation:photo.observation||null}};
+     const item={...checkedProposal(data,options,photo),analysis:{provider:source.provider==='chatgpt'&&c.account?.kind==='relay'?'relay':source.provider,engine:source.provider==='local'?'mediapipe-browser+task-rules-v1':c.account?.kind==='relay'?'openai-compatible':'chatgpt',model:source.provider==='local'?'selfie-multiclass+face-landmarker':options.analysisModel,resolvedModel:source.provider==='chatgpt'?c.resolvedModel||null:null,account:source.provider==='chatgpt'?accountSnapshot(c.account):null,promptVersion:PLANNING_VERSION,compiledPrompt:prompt,rawProposal:clone(data),observation:photo.observation||null}};
      if(source.provider==='local'&&item.recipe.stages.some(s=>['smooth-belly','body-shape','garment-fit'].includes(s.options.operation)))item.needsInput.push('本机视觉模型不能确认腹部可见范围，请先检查瘦腹部位再手动运行。');
      items.push(item);await this.partial(id,token,items);
     }

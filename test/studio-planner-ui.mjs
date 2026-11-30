@@ -1,3 +1,4 @@
+import {observeConnectionRequests} from './helpers/client-connection-observer.mjs';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {mkdtemp,mkdir,rm} from 'node:fs/promises';
@@ -29,7 +30,7 @@ try{
  const created=await post('/api/studio/projects',{name:'调度验收 · 合成色块',recipe:{name:'原图导出',stages:[{type:'export',options:{format:'png'}}]}});
  for(const [i,image]of [png,other].entries()){const r=await fetch(origin+'/api/studio/projects/'+created.id+'/photos?name=sample-'+i+'.png',{method:'POST',headers:{Origin:origin,'Content-Type':'image/png','X-Paint-CSRF':csrf},body:image});assert.ok(r.ok);}
  const initial=await get('/api/studio/projects/'+created.id),originalFlows=initial.photos.map(p=>p.workflowId);
- browser=await chromium.launch({executablePath:await browserExecutable(),headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[],modelRequests=new Set();
+ browser=await chromium.launch({executablePath:await browserExecutable(),headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[],modelRequests=new Set();const bindingChecks=observeConnectionRequests(page);
  page.on('pageerror',error=>{errors.push(error.message);console.error('BROWSER ERROR: '+error.message);});page.on('response',r=>{if(r.ok()&&/\/(models|vision)\//.test(r.url()))modelRequests.add(new URL(r.url()).pathname);if(r.status()>=400&&/\.js$/.test(new URL(r.url()).pathname))console.error('MODULE '+r.status()+' '+new URL(r.url()).pathname);});
  await page.goto(origin+'/studio/?project='+created.id);await page.locator('#planner-scope').waitFor({state:'attached'});await page.locator('#studio-planner>summary').click();await page.locator('#planner-scope').filter({hasText:'已选 2 张'}).waitFor();
  await page.locator('#planner-provider').selectOption('local');await page.locator('#planner-create').click();
@@ -54,7 +55,8 @@ try{
  await page.locator('body').click({position:{x:5,y:5}});await page.keyboard.press('Control+z');await until(async()=>JSON.stringify((await get('/api/studio/projects/'+created.id)).photos.map(p=>p.workflowId))===JSON.stringify(originalFlows),'Undo after a stopped application did not restore the originals');
  await page.locator('#studio-tab-recipe').click();await page.locator('#planner-provider').selectOption('chatgpt');
  await page.locator('#planner-model select').selectOption('planner-test');await page.locator('#studio-model select').selectOption('render-test');
- assert.deepEqual(await page.evaluate(()=>[localStorage.getItem('houtu-planning-model'),localStorage.getItem('houtu-selected-model')]),['planner-test','render-test']);
+ const selectionConnection=(await get('/api/models')).connection,selectionScope=selectionConnection.id+'/'+(selectionConnection.bindingId||'unconfirmed');
+ assert.deepEqual(await page.evaluate(scope=>[localStorage.getItem('houtu-planning-model:connection:'+scope),localStorage.getItem('houtu-selected-model:connection:'+scope)],selectionScope),['planner-test','render-test']);
  await page.locator('#planner-task-outfit').check();await page.locator('#planner-goal').fill('人物与衣料轻柔统一整理，保持原图色调。');
  const runStarted=page.waitForResponse(r=>r.url().endsWith('/run')&&r.request().method()==='POST',{timeout:30000});await page.locator('#planner-auto').click();assert.ok((await runStarted).ok());
  await until(async()=>bridge.images===2&&(await get('/api/studio/projects/'+created.id)).queue.state==='done','Planned image workflow did not finish');
@@ -62,5 +64,5 @@ try{
  await page.reload();await page.locator('#planner-scope').waitFor({state:'attached'});await page.locator('#studio-planner>summary').click();await page.locator('#planner-scope').filter({hasText:'已选 2 张'}).waitFor();await page.locator('#planner-status').filter({hasText:'方案已应用'}).waitFor();assert.equal(bridge.images,2);
  const screenshots=path.resolve('.impeccable/review/planner');await mkdir(screenshots,{recursive:true});
  for(const [width,theme]of [[1440,'light'],[390,'light'],[320,'dark']]){await page.setViewportSize({width,height:1000});await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);await page.locator('#studio-tab-recipe').click();await page.locator('#studio-planner').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(screenshots,width+'-'+theme+'.png'),fullPage:true});if(width===320){await page.locator('#studio-planner>summary').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(screenshots,'320-planner-top.png')});await page.locator('#planner-create').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(screenshots,'320-planner-actions.png')});}assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Horizontal page overflow at '+width);}
- assert.deepEqual(errors,[]);console.log(JSON.stringify({result:'PASS',realLocalModels:true,syntheticCloudAnalyses:bridge.analyses,syntheticImageCalls:bridge.images,realImageCalls:0,undo:true,reloadDoesNotRun:true,viewports:[1440,390,320],screenshots}));
+ bindingChecks.assert((await(await fetch(origin+'/api/models')).json()).connection,["plan","studioRun"]);assert.deepEqual(errors,[]);console.log(JSON.stringify({result:'PASS',realLocalModels:true,syntheticCloudAnalyses:bridge.analyses,syntheticImageCalls:bridge.images,realImageCalls:0,undo:true,reloadDoesNotRun:true,viewports:[1440,390,320],screenshots}));
 }finally{await browser?.close();await app?.close();await rm(directory,{recursive:true,force:true});}

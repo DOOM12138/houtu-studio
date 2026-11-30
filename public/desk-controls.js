@@ -1,4 +1,5 @@
 import {PRESETS} from './catalog.js';
+import {FACE_RETOUCH_LEVEL_VERSION,FACE_RETOUCH_IDS} from './face-retouch-levels.js';
 
 export const deskTools=new Map(PRESETS.map(tool=>[tool.id,tool]));
 export const deskGroups=[...new Set(PRESETS.map(tool=>tool.group))];
@@ -17,6 +18,7 @@ export function stageOptions(id,params={}){
  if(id==='smooth-belly')settings.belly={level:params.level??2};
  if(tool.style==='cos'||tool.style==='anime')settings.paintLevel=params.level??2;
  if(tool.extended)settings.task.level=params.level??2;
+ if(FACE_RETOUCH_IDS.includes(id)){settings.task.level=params.level??2;settings.task.faceRetouchVersion=FACE_RETOUCH_LEVEL_VERSION;}
  return settings;
 }
 export function listOperation(ids,id,checked){

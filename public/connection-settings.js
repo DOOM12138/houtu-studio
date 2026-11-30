@@ -1,0 +1,66 @@
+// Connection management never reads a saved secret back into the browser.
+export function mountConnectionSettings(mount,{onChange=()=>{}}={}){
+ const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
+ const label=(text,control)=>{const n=node('label',text);n.style.display='grid';n.style.gap='5px';n.append(control);return n;};
+ const input=(id,type='text')=>{const n=node('input');n.id=id;n.type=type;n.style.minWidth='0';n.style.width='100%';n.style.maxWidth='100%';n.style.boxSizing='border-box';return n;};
+ const button=(text,id,fn)=>{const n=node('button',text);n.type='button';n.id=id;n.onclick=fn;return n;};
+ const paragraph=text=>{const p=node('p',text);p.className='hint';p.style.overflowWrap='anywhere';return p;};
+ mount.style.minWidth='0';mount.replaceChildren(node('h3','中转站与整套连接'));
+ mount.append(paragraph('每套连接单独保存地址和 Key；同一地址可以绑定不同 Key。整套切换后，新任务使用所选连接，已有任务保留原绑定。'));
+ const current=paragraph('正在读取当前连接…');current.id='connection-current';
+ const select=node('select');select.id='connection-select';select.style.width='100%';select.style.maxWidth='100%';select.style.minWidth='0';
+ const status=paragraph('');status.id='connection-status';status.setAttribute('role','status');
+ const cards=node('div');cards.id='connection-list';
+ const form=node('form');form.id='connection-form';form.style.display='grid';form.style.gap='10px';form.style.minWidth='0';
+ const heading=node('h4','新增中转连接'),name=input('connection-name'),url=input('connection-url','url'),key=input('connection-key','password'),defaultModel=input('connection-default-model'),imageModel=input('connection-image-model');
+ name.required=true;name.maxLength=80;url.required=true;url.maxLength=2000;url.placeholder='https://relay.example/v1';key.autocomplete='new-password';key.spellcheck=false;key.setAttribute('autocapitalize','off');key.placeholder='输入此连接的 API Key';defaultModel.maxLength=128;imageModel.maxLength=128;
+ const analysis=node('select');analysis.id='connection-analysis-protocol';analysis.add(new Option('Responses API','responses'));analysis.add(new Option('Chat Completions API','chat-completions'));
+ const image=node('select');image.id='connection-image-protocol';image.add(new Option('Responses 内置绘图','responses'));image.add(new Option('Images Edits API','images-edits'));
+ for(const n of [analysis,image]){n.style.width='100%';n.style.minWidth='0';n.style.maxWidth='100%';}
+ const save=node('button','保存连接');save.type='submit';save.id='connection-save';const cancel=button('取消编辑','connection-cancel',()=>reset());cancel.hidden=true;
+ const actions=node('div');actions.className='settings-actions';actions.append(save,cancel);
+ const protocolHint=paragraph('');protocolHint.id='connection-image-hint';
+ form.append(heading,label('连接名称',name),label('中转站 API 地址',url),label('API Key',key),label('分析协议',analysis),label('出图协议',image),label('默认主模型／Images Edits 出图模型（选填）',defaultModel),label('Responses 绘图工具模型（选填）',imageModel),protocolHint,paragraph('已存 Key 不会显示。编辑时留空表示保留原 Key；输入新 Key 表示替换并建立新的绑定版本。出图协议与模型需由中转站实际支持。'),actions);
+ mount.append(current,label('整套任务连接',select),status,cards,form);
+ let profiles=[],selectedId='official',editing=null,pending=false,runtimeBusy=false,loaded=false,stopped=false,epoch=0;
+ const announce=()=>{window.dispatchEvent(new Event('houtu:connections-changed'));try{localStorage.setItem('houtu-connections-updated',String(Date.now()));}catch{}onChange();};
+ const message=(text,error=false)=>{status.textContent=text;status.classList.toggle('settings-error',error);};
+ async function request(route,body){
+  let init;
+  if(body!==undefined){const h=await fetch('/api/health'),v=await h.json();if(!h.ok||!v.csrf)throw Error('本机连接校验失败，请刷新。');init={method:'POST',headers:{'Content-Type':'application/json','X-Paint-CSRF':v.csrf},body:JSON.stringify(body)};}
+  const response=await fetch(route,init),data=await response.json();if(!response.ok)throw Error(data.error||'连接操作未完成。');return data;
+ }
+ const controls=()=>[...mount.querySelectorAll('input,select,button')];
+ function disabled(){
+  for(const c of controls())c.disabled=pending||runtimeBusy||!loaded;
+  imageModel.disabled=pending||runtimeBusy||!loaded||image.value==='images-edits';protocolHint.textContent=image.value==='images-edits'?'Images Edits 使用当前所选主模型或此连接明确配置的默认模型；不另行替换绘图模型。':'Responses 可选择独立绘图工具模型；主模型与返回绘图引擎分别记录。';
+  for(const c of mount.querySelectorAll('[data-remove-connection]'))if(c.dataset.removeConnection===selectedId)c.disabled=true;
+ }
+ function render(){
+  select.replaceChildren(new Option('官方 ChatGPT 登录','official'));
+  for(const p of profiles)select.add(new Option(p.name+' · '+p.id.slice(-6),p.id));select.value=selectedId;
+  const p=profiles.find(p=>p.id===selectedId);current.textContent='当前整套连接：'+(p?p.name+' · 中转 API':'官方 ChatGPT 登录')+(runtimeBusy?'。任务正在运行，连接配置暂不能修改。':'');
+  cards.replaceChildren();
+  for(const p of profiles){
+   const card=node('article');card.className='settings-group';card.style.minWidth='0';card.append(node('h4',p.name),paragraph(p.baseUrl),paragraph((p.id===selectedId?'当前使用 · ':'')+(p.hasKey?'Key 已保存':'尚未配置 Key')+' · '+p.analysisProtocol+' / '+p.imageProtocol));
+   const row=node('div');row.className='settings-actions';
+   row.append(button('编辑','connection-edit-'+p.id,()=>edit(p)),button('测试模型列表','connection-test-'+p.id,()=>perform(async()=>{const result=await request('/api/connections/test',{id:p.id});const count=Array.isArray(result.models)?result.models.length:result.modelCount;message('模型列表读取成功'+(Number.isFinite(count)?'（'+count+' 个）':'')+'，未调用 AI 出图。');})),button('删除','connection-remove-'+p.id,()=>perform(async()=>{if(p.id===selectedId)throw Error('请先明确切换到其他连接，再删除这一套。');if(!confirm('删除连接“'+p.name+'”？已有任务记录会保留；需要继续时仍须原绑定。'))return;await request('/api/connections/remove',{id:p.id});if(editing===p.id)reset();await refresh();announce();message('已删除连接，历史任务保持原绑定。');})));
+   const remove=row.lastElementChild;remove.dataset.removeConnection=p.id;if(p.id===selectedId){remove.title='请先切换到其他连接';card.append(paragraph('当前连接不能直接删除，请先在上方明确切换。'));}card.append(row);cards.append(card);
+  }
+  disabled();
+ }
+ function reset(){editing=null;form.reset();key.value='';key.required=true;key.placeholder='输入此连接的 API Key';heading.textContent='新增中转连接';save.textContent='保存连接';cancel.hidden=true;disabled();}
+ function edit(p){editing=p.id;name.value=p.name;url.value=p.baseUrl;key.value='';key.required=false;key.placeholder='留空保留已存 Key；输入新 Key 替换';analysis.value=p.analysisProtocol;image.value=p.imageProtocol;defaultModel.value=p.defaultModel||'';imageModel.value=image.value==='images-edits'?'':p.imageModel||'';heading.textContent='编辑中转连接';save.textContent='保存修改';cancel.hidden=false;disabled();name.focus();message('正在编辑“'+p.name+'”。已存 Key 不会回显。');}
+ async function refresh(){
+  const token=++epoch;
+  try{const [data,state]=await Promise.all([request('/api/connections'),request('/api/state')]);if(token!==epoch||stopped)return;
+   profiles=(Array.isArray(data.connections)?data.connections:[]).filter(p=>p.id!=='official');selectedId=data.selectedId||'official';runtimeBusy=Boolean(data.busy||state.connectionBusy||state.busy||state.activeJob||state.activeAnalysis||state.package?.status==='building');loaded=true;render();
+  }catch(error){if(token!==epoch||stopped)return;loaded=false;message('连接配置暂时无法读取，请刷新重试。',true);disabled();}
+ }
+ async function perform(action){if(pending||runtimeBusy)return;pending=true;disabled();const submittedKey=key.value.trim();try{await action();}catch(error){message(String(error.message||'连接操作未完成。').split(submittedKey||'\u0000').join('[Key 已隐藏]'),true);await refresh();}finally{pending=false;disabled();}}
+ image.onchange=()=>{if(image.value==='images-edits')imageModel.value='';disabled();};
+ select.onchange=()=>{const id=select.value;void perform(async()=>{await request('/api/connections/select',{id});await refresh();announce();message('已整套切换到'+(profiles.find(p=>p.id===id)?.name||'官方 ChatGPT')+'；已有任务不会更换绑定。');});};
+ form.onsubmit=event=>{event.preventDefault();if(!form.reportValidity())return;void perform(async()=>{const body={...(editing?{id:editing}:{}),name:name.value.trim(),baseUrl:url.value.trim(),analysisProtocol:analysis.value,imageProtocol:image.value,defaultModel:defaultModel.value.trim()||null,imageModel:image.value==='images-edits'?null:imageModel.value.trim()||null,...(key.value.trim()?{apiKey:key.value.trim()}:{})};await request('/api/connections/save',body);key.value='';reset();await refresh();announce();message('连接已保存，Key 已从表单清空。请明确选择整套连接后使用。');});};
+ reset();void refresh();const timer=setInterval(()=>{if(!pending)void refresh();},5000);window.addEventListener('pagehide',()=>{stopped=true;clearInterval(timer);},{once:true});
+ return {reload:refresh,stop(){stopped=true;clearInterval(timer);}};
+}

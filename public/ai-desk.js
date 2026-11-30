@@ -1,4 +1,5 @@
 import {PAINT_LEVEL_MAX} from './paint-profile.js';
+import {FACE_RETOUCH_IDS} from './face-retouch-levels.js';
 import {deskDefaults,deskGroups,deskTools,listOperation,moveOperation,stageOptions,missingInput,toolName} from './desk-controls.js';
 import {sceneOptions} from './scene-options.js';
 import {TARGET_POLICIES} from './target-policy.js';
@@ -58,7 +59,7 @@ function parameters(parent,id,p,onDirty){
   };l.append(input,count);parent.append(l);
  }
  const group=details('本步参数',parent);
- if(id==='smooth-belly'||['anime','cos'].includes(tool.style)||tool.extended)
+ if(id==='smooth-belly'||['anime','cos'].includes(tool.style)||tool.extended||FACE_RETOUCH_IDS.includes(id))
   numberField(group,['anime','cos'].includes(tool.style)?`厚涂程度 1–${PAINT_LEVEL_MAX}`:'调整程度 1–10',1,['anime','cos'].includes(tool.style)?PAINT_LEVEL_MAX:10,p.level??2,v=>set('level',v));
  if(tool.output==='outpaint'){
   numberField(group,'扩展比例 %',5,50,p.padding??20,v=>set('padding',v));
@@ -346,7 +347,7 @@ export function createAiDesk(host){
    const source=host.pinDisplayed?await host.pinDisplayed():adopted||await host.pin();
    if(!guard())return;
    if(!boundKey)boundKey=keyFor(source);
-   const intent={mode,source,name:host.state().name,model:host.state().model||models.image,operations:[...draft.operations],auto:{comprehensive:draft.auto.comprehensive!==false,bodyRefinement:draft.auto.bodyRefinement!==false,goal:draft.auto.goal||'',...(draft.auto.tone!=="none"?{tone:draft.auto.tone}:{}),paint:draft.auto.paint,effects:draft.auto.effects,paintLevel:draft.auto.paintLevel,paintStyle:draft.auto.paintStyle,...(draft.auto.paint&&draft.auto.paintScope==='full-body'?{paintScope:'full-body'}:{}),effect:draft.auto.effect,referenceProvider:draft.auto.referenceProvider,character:draft.auto.referenceProvider==='none'?'':draft.auto.character?.trim(),work:draft.auto.referenceProvider==='none'?'':draft.auto.work?.trim()}};
+   const intent={mode,source,name:host.state().name,model:host.state().model||models.image,...connectionInput(host.state()),operations:[...draft.operations],auto:{comprehensive:draft.auto.comprehensive!==false,bodyRefinement:draft.auto.bodyRefinement!==false,goal:draft.auto.goal||'',...(draft.auto.tone!=="none"?{tone:draft.auto.tone}:{}),paint:draft.auto.paint,effects:draft.auto.effects,paintLevel:draft.auto.paintLevel,paintStyle:draft.auto.paintStyle,...(draft.auto.paint&&draft.auto.paintScope==='full-body'?{paintScope:'full-body'}:{}),effect:draft.auto.effect,referenceProvider:draft.auto.referenceProvider,character:draft.auto.referenceProvider==='none'?'':draft.auto.character?.trim(),work:draft.auto.referenceProvider==='none'?'':draft.auto.work?.trim()}};
    const signature=JSON.stringify(intent);
    const previous=pendingPreparations[mode];
    if(previous&&previous.signature!==signature)throw Error('上次准备回执未知，请先恢复原设置或打开工作流。');
@@ -358,7 +359,7 @@ export function createAiDesk(host){
   }
   const step=run.steps.find(s=>s.id===run.next);if(!step||run.busy)return;
   const params=step.operation?stateAt(step.operation):{};
-  const request={step:step.id,revision:run.revision,workflowId:run.workflowId,...(step.operation?{options:stageOptions(step.operation,params),references:params.references||[],...(params.protectionMask?{protectionMask:params.protectionMask}:{})}:{})};
+  const request={step:step.id,revision:run.revision,workflowId:run.workflowId,...(['retouch','agent'].includes(step.type)?connectionInput(host.state()):{}),...(step.operation?{options:stageOptions(step.operation,params),references:params.references||[],...(params.protectionMask?{protectionMask:params.protectionMask}:{})}:{})};
   try{const next=await host.api('/api/studio/ai-runs/'+run.id+'/next',request);if(guard())accept(next,true);}
   catch(error){if(guard()){try{accept(await host.api('/api/studio/ai-runs/'+run.id),true);}catch{} }throw error;}
  }
@@ -383,3 +384,5 @@ export function createAiDesk(host){
  const signInButton=button('登录 ChatGPT',()=>host.login?.(),'outline','desk-login');footer.insertBefore(signInButton,submit);
  render();return {open,deactivate,suspend,search,sourceChanged,restoreRun,sync,picture:()=>adopted,active:()=>active,locked:()=>locked};
 }
+
+function connectionInput(picker){const c=picker?.connection;return c?{connection:{id:c.id,bindingId:c.bindingId,kind:c.kind}}:{}}

@@ -42,7 +42,7 @@ export class ImageLibrary{
   images.sort((a,b)=>b.created-a.created||a.id.localeCompare(b.id));this.records=new Map(images.map(r=>[r.id,r]));const signature=digest(JSON.stringify(images));if(signature!==this.signature){await this.write(images);this.signature=signature;}return images;
  });this.queue=next;return next;}
  list(params,accounts=[]){const query=String(params.get('q')||'').trim().slice(0,200).toLowerCase(),kind=params.get('kind'),account=params.get('account'),accountEmail=accounts.find(a=>a.id===account)?.email.toLowerCase(),page=Math.max(1,Math.min(100000,Math.floor(Number(params.get('page')))||1)),size=24;
-  const all=[...this.records.values()],filtered=all.filter(r=>(!kind||r.kind===kind)&&(!account||(account==='unknown'?!r.account:r.account?.id===account||Boolean(accountEmail&&r.account?.email.toLowerCase()===accountEmail)))&&(!query||[r.name,r.account?.email,r.model,r.jobId,r.workflowId].some(v=>String(v||'').toLowerCase().includes(query))));
+  const all=[...this.records.values()],filtered=all.filter(r=>(!kind||r.kind===kind)&&(!account||(account==='unknown'?!r.account:r.account?.id===account||Boolean(accountEmail&&r.account?.kind!=='relay'&&r.account?.email?.toLowerCase()===accountEmail)))&&(!query||[r.name,r.account?.label,r.account?.email,r.model,r.jobId,r.workflowId].some(v=>String(v||'').toLowerCase().includes(query))));
   return {images:filtered.slice((page-1)*size,page*size),total:filtered.length,page,pageSize:size,totalAll:all.length,counts:Object.fromEntries(['manual-portrait','retouch','color','creative','pipeline'].map(kind=>[kind,all.filter(r=>r.kind===kind).length]))};
  }
  async cacheFiles(){

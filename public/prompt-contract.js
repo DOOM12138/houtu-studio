@@ -1,15 +1,17 @@
 import {outpaintCanvas} from './outpaint-layout.js';
+import {FACE_RETOUCH_LEVEL_VERSION} from './face-retouch-levels.js';
 export const PROMPT_VERSION='2026.11.27-r20';
 export const DEFAULT_EDIT_BRIEF='以原图为准，只修本项可见问题。保留辨识度、原有设计、真实纹理及场景光色。';
 export function featureDefault(tool){if(tool?.id?.endsWith('-extract'))return '仅提取明确指定的原物，设计、比例、颜色与可见细节保持，不虚构被遮挡部分；输出干净普通底图。';if(tool?.output==='outpaint')return '保留完整原图，只补新增边缘的环境和空间，不补画画外人物。';if(tool?.changes?.includes('medium'))return '以原角色设计为准进行指定媒介转换，保持身份、姿态、配色和服饰要素。';return DEFAULT_EDIT_BRIEF;}
 export function taskOptions(input={}){
  if(!input||typeof input!=='object'||Array.isArray(input))throw Error('专项设置格式无效。');
+ if(input.faceRetouchVersion!==undefined&&input.faceRetouchVersion!==FACE_RETOUCH_LEVEL_VERSION)throw Error('人脸专项程度版本无效。');
  const level=input.level??2,longEdge=input.longEdge??4096,padding=input.padding??20,direction=input.direction??'all';
  if(!Number.isInteger(level)||level<1||level>10)throw Error('专项程度为1–10的整数。');
  if(![1024,2048,4096,8192].includes(longEdge))throw Error('输出最长边请选择1024/2048/4096/8192。');
  if(!Number.isInteger(padding)||padding<5||padding>50)throw Error('扩图比例为5–50%。');
  if(!['all','left','right','top','bottom'].includes(direction))throw Error('扩图方向无效。');
- const sourceRetention=input.sourceRetention??0;if(!Number.isInteger(sourceRetention)||sourceRetention<0||sourceRetention>95)throw Error('原图融合比例为0–95%。');if(input.contourBlend!==undefined&&input.contourBlend!=='contour-blend-2026-11-29-v1')throw Error('轮廓合成版本无效。');return {level,longEdge,padding,direction,autoTarget:input.autoTarget===true,sourceRetention,target:String(input.target||'').slice(0,500),...(input.contourBlend?{contourBlend:input.contourBlend}:{}),...(input.canvas!==undefined?{canvas:outpaintCanvas(input.canvas)}:{})};
+ const sourceRetention=input.sourceRetention??0;if(!Number.isInteger(sourceRetention)||sourceRetention<0||sourceRetention>95)throw Error('原图融合比例为0–95%。');if(input.contourBlend!==undefined&&input.contourBlend!=='contour-blend-2026-11-29-v1')throw Error('轮廓合成版本无效。');return {level,longEdge,padding,direction,autoTarget:input.autoTarget===true,sourceRetention,target:String(input.target||'').slice(0,500),...(input.faceRetouchVersion?{faceRetouchVersion:input.faceRetouchVersion}:{}),...(input.contourBlend?{contourBlend:input.contourBlend}:{}),...(input.canvas!==undefined?{canvas:outpaintCanvas(input.canvas)}:{})};
 }
 export function aestheticContract(tool,{painting=false}={}){
  const changes=new Set(tool.changes||[]),fixed=tool.id.endsWith('-extract')?['原物款式、比例、颜色与可见纹样']:['人物身份与神态','发色和配饰数量'];if(tool.id!=='iris-color'&&!tool.id.endsWith('-extract'))fixed.push('原瞳色');

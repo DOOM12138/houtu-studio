@@ -30,10 +30,10 @@ await page.waitForFunction(()=>document.querySelector('#prompt').value.length>0)
   assert.equal(await page.locator('#edit-style option').count(),4);
   assert.equal(await page.locator('#edit-style').inputValue(),'anime');
   await page.locator('#prompt-preview').evaluate(e=>{e.open=true;});
-  for(let n=1;n<=8;n++)await level(n);
+  for(let n=1;n<=10;n++)await level(n);
   await page.locator('#paint-level').focus();await page.keyboard.press('Home');
   await page.waitForFunction(()=>document.querySelector('#paint-value').textContent==='1 / 10');
-  await page.keyboard.press('End');await page.waitForFunction(()=>document.querySelector('#paint-value').textContent==='8 / 10');
+  await page.keyboard.press('End');await page.waitForFunction(()=>document.querySelector('#paint-value').textContent==='10 / 10');
   await level(8);await page.locator('[name="strength"][value="rich"]').check();
   assert.equal(await page.locator('#paint-level').inputValue(),'8');
   await page.waitForFunction(()=>document.querySelector('#compiled-prompt').textContent.includes('精修力度：细致'));
@@ -86,5 +86,5 @@ await page.waitForFunction(()=>document.querySelector('#prompt').value.length>0)
   await page.locator('#edit-style').selectOption('photo');
   await page.locator('.settings').screenshot({path:path.join(out,'320-nonpainting.png')});
   assert.deepEqual(errors,[]);
-  console.log('PASS style UI: all 8 levels, keyboard control, non-painting override, independent retouch effort, custom mode, template roundtrip, job restore, 320px/dark mode');
+  console.log('PASS style UI: all 10 levels, keyboard control, non-painting override, independent retouch effort, custom mode, template roundtrip, job restore, 320px/dark mode');
 }finally{await browser.close();await app.close();await rm(directory,{recursive:true,force:true});}
