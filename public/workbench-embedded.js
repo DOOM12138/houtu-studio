@@ -5,6 +5,8 @@ if (window.parent !== window && new URLSearchParams(location.search).get('embedd
   const send = (type, value = {}) => window.parent.postMessage({scope:'houtu-workbench-tool', token, type, ...value},location.origin);
   const nativeDocs = Boolean(window.parent.houtuDocuments);
   const desktop = Boolean(window.parent.houtuDesktopExports);
+  const saves=new Map();
+  window.addEventListener('message',event=>{const data=event.data;if(event.source!==window.parent||event.origin!==location.origin||data?.scope!=='houtu-workbench-export-result'||data.token!==token)return;const pending=saves.get(data.requestId);if(!pending)return;saves.delete(data.requestId);clearTimeout(pending.timer);if(data.error)pending.reject(Error(data.error));else pending.resolve(data.receipt||{status:'submitted'});});
   function jump(input) {
     const url = new URL(input,location.origin);
     if (url.origin !== location.origin) return;
@@ -22,11 +24,12 @@ if (window.parent !== window && new URLSearchParams(location.search).get('embedd
       }
     };
   }
-  function save(url, name, mime) { send('save',{url:new URL(url,location.origin).href,name,mime}); }
+  function save(url, name, mime) { const requestId=crypto.randomUUID();return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{saves.delete(requestId);reject(Error('尚未收到保存结果，请核对系统保存窗口。'));},15*60*1000);saves.set(requestId,{resolve,reject,timer});send('save',{url:new URL(url,location.origin).href,name,mime,requestId});}); }
+  window.houtuSetExportSaver({url:save});
   if (nativeDocs || desktop) {
     window.houtuInterceptBlobDownloads(async (blob, name) => {
       const receipt = await window.houtuStageExport(nativeDocs?'/api/mobile/downloads':'/api/desktop/downloads',blob,name);
-      save(receipt.downloadUrl,receipt.name,receipt.mime);
+      return save(receipt.downloadUrl,receipt.name,receipt.mime);
     });
   }
   document.addEventListener('click', async event => {
@@ -38,7 +41,7 @@ if (window.parent !== window && new URLSearchParams(location.search).get('embedd
         /^\/(?:api\/(?:logs\/exports|studio\/downloads|desktop\/downloads)|downloads\/package)\//.test(url.pathname) ||
         /^\/api\/(?:image-imports\/[^/]+\/original|layers\/[^/]+\/project)$/.test(url.pathname);
     if (isDownload) {
-      if(nativeDocs || desktop){event.preventDefault();event.stopImmediatePropagation();save(url.href,link.download);}
+      if((nativeDocs || desktop)&&link.dataset.houtuExportManaged!=='true'){event.preventDefault();event.stopImmediatePropagation();void window.houtuSaveExport(url.href,link.download).catch(error=>alert(error.message));}
       return;
     }
     if (link.getAttribute('href')?.startsWith('#')) return;

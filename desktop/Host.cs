@@ -53,14 +53,15 @@ internal sealed class StudioWindow : Form {
     readonly NotifyIcon tray=new NotifyIcon();
     readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
     readonly HttpClient http=new HttpClient(new HttpClientHandler{UseProxy=false});
-    string origin,instance,csrf,smokePhase="startup"; bool busy,allowClose,checking,ownedServer,exiting;
+    string origin,instance,csrf,smokePhase="startup",lastExportFolder; bool busy,allowClose,checking,ownedServer,exiting,exportInFlight;
     Dictionary<string,object> health;
     public StudioWindow() {
         Text="厚涂小站";Width=1440;Height=960;MinimumSize=new Size(920,650);StartPosition=FormStartPosition.CenterScreen;
         AutoScaleMode=AutoScaleMode.Dpi;Font=new Font("Microsoft YaHei UI",10);Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         message.Text="正在打开厚涂小站…\n照片与工作流保存在本机。";message.TextAlign=ContentAlignment.MiddleCenter;message.Dock=DockStyle.Fill;message.BackColor=Color.FromArgb(247,246,242);message.ForeColor=Color.FromArgb(44,47,45);
         view.Dock=DockStyle.Fill;view.Visible=false;Controls.Add(view);Controls.Add(message);exportsBar.Items.Add(exportText);exportsBar.Items.Add(exportFolder);
-        exportFolder.Click+=(s,e)=>{try{Process.Start(new ProcessStartInfo(Path.Combine(Program.Root,"data","exports")){UseShellExecute=true});}catch{}};
+        lastExportFolder=ReadExportFolder();exportFolder.Enabled=Directory.Exists(lastExportFolder);
+        exportFolder.Click+=(s,e)=>{try{Process.Start(new ProcessStartInfo(lastExportFolder){UseShellExecute=true});}catch(Exception error){exportText.Text="无法打开导出目录 · "+error.Message;}};
         Controls.Add(exportsBar);exportsBar.Visible=false;
         var menu=new ContextMenuStrip();menu.Items.Add("打开厚涂小站",null,(s,e)=>Restore());menu.Items.Add("检查更新",null,(s,e)=>{Restore();if(origin!=null)view.CoreWebView2.Navigate(origin+"/settings/#software-updates");});menu.Items.Add("退出程序",null,async(s,e)=>await Exit());
         tray.Icon=Icon;tray.Text="厚涂小站";tray.ContextMenuStrip=menu;tray.DoubleClick+=(s,e)=>Restore();
@@ -82,8 +83,10 @@ internal sealed class StudioWindow : Form {
             var environment=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Program.Root,"data/desktop-webview"));
             await view.EnsureCoreWebView2Async(environment);
             var core=view.CoreWebView2;core.Settings.AreHostObjectsAllowed=false;core.Settings.IsWebMessageEnabled=true;core.Settings.IsStatusBarEnabled=false;core.Settings.AreDevToolsEnabled=Program.Smoke;core.Settings.AreBrowserAcceleratorKeysEnabled=false;core.Settings.IsZoomControlEnabled=true;
-            string exports=Path.Combine(Program.Root,"data","exports");Directory.CreateDirectory(exports);core.Profile.DefaultDownloadFolderPath=exports;
-            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.houtuDesktopExports=true;");
+            // Keep the existing default directory available for the first Save As dialog.
+            // A selected destination is never created until that dialog returns OK.
+            Directory.CreateDirectory(Path.Combine(Program.Root,"data","exports"));
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.houtuDesktopExports=true;window.houtuDesktopExportProtocol=1;");
             core.WebMessageReceived+=ExportMessage;
             core.DownloadStarting+=ExportStarted;
             core.NavigationStarting+=(s,e)=>{if(!Own(e.Uri)){e.Cancel=true;if(e.IsUserInitiated||e.Uri.StartsWith("https://auth.openai.com/",StringComparison.Ordinal))External(e.Uri);}};
@@ -102,92 +105,158 @@ internal sealed class StudioWindow : Form {
     }
     async Task<bool> Registered(){try{var record=Program.Read(Path.Combine(Program.Root,"data/server.json"));int port=Convert.ToInt32(record["port"]);if(port<1024||port>65535)return false;string candidate="http://127.0.0.1:"+port;var h=Program.Json.Deserialize<Dictionary<string,object>>(await http.GetStringAsync(candidate+"/api/health"));if(Convert.ToString(h["app"])!="houtu-studio"||Convert.ToString(record["instanceId"])!=Convert.ToString(h["instanceId"]))return false;origin=candidate;health=h;instance=Convert.ToString(h["instanceId"]);csrf=Convert.ToString(h["csrf"]);busy=!h.ContainsKey("busy")||Convert.ToBoolean(h["busy"]);return true;}catch{return false;}}
     bool Updating(){try{var state=Program.Read(Path.Combine(Program.Root,".cache/updates/state.json"));if(Convert.ToString(state["status"])!="applying")return false;Guid id;if(!Guid.TryParse(Convert.ToString(state["id"]),out id))return false;var worker=Program.Read(Path.Combine(Program.Root,".cache/updates/"+id+"/worker.json"));string status=Convert.ToString(worker["status"]);return new[]{"waiting-for-stop","backing-up","verifying","applying","restarting"}.Contains(status);}catch{return false;}}
-    async Task Tick(){if(checking||exiting)return;checking=true;try{try{var request=Program.Read(Path.Combine(Program.Root,"data/desktop-close-request.json"));if(Convert.ToString(request["sessionId"])==Program.Session){if(busy){Program.Write(Path.Combine(Program.Root,"data/desktop-close-result.json"),new{sessionId=Program.Session,status="busy"});File.Delete(Path.Combine(Program.Root,"data/desktop-close-request.json"));}else{await Exit();return;}}}catch{}string previous=origin;if(!await Registered()){if(Updating()){allowClose=true;Close();return;}message.Text="正在重新连接本机工作台…\n已保存的照片与步骤仍保留。";message.Visible=true;view.Visible=false;}else if(origin!=previous||!view.Visible){view.CoreWebView2.Navigate(origin+"/");}}finally{checking=false;}}
+    bool WorkInProgress {get{return busy||exportInFlight;}}
+    async Task Tick(){if(checking||exiting)return;checking=true;try{try{var request=Program.Read(Path.Combine(Program.Root,"data/desktop-close-request.json"));if(Convert.ToString(request["sessionId"])==Program.Session){if(WorkInProgress){Program.Write(Path.Combine(Program.Root,"data/desktop-close-result.json"),new{sessionId=Program.Session,status="busy"});File.Delete(Path.Combine(Program.Root,"data/desktop-close-request.json"));}else{await Exit();return;}}}catch{}if(exportInFlight)return;string previous=origin;bool registered=await Registered();if(exportInFlight)return;if(!registered){if(Updating()&&!exportInFlight){allowClose=true;Close();return;}message.Text="正在重新连接本机工作台…\n已保存的照片与步骤仍保留。";message.Visible=true;view.Visible=false;}else if(origin!=previous||!view.Visible){view.CoreWebView2.Navigate(origin+"/");}}finally{checking=false;}}
     async Task StopServer(){if(origin==null)return;await Registered();using(var request=new HttpRequestMessage(HttpMethod.Post,origin+"/api/shutdown")){request.Headers.Add("Origin",origin);request.Headers.Add("X-Paint-CSRF",csrf);request.Content=new StringContent(Program.Json.Serialize(new{instanceId=instance}),Encoding.UTF8,"application/json");var result=await http.SendAsync(request);result.EnsureSuccessStatusCode();}}
-    async Task Exit(){if(exiting)return;if(busy&&MessageBox.Show("仍有图片或工作流正在处理。退出会中断当前步骤，已保存的结果会保留。\n\n停止处理并退出？","厚涂小站",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;exiting=true;try{await StopServer();allowClose=true;Close();}catch(Exception error){exiting=false;MessageBox.Show("服务未能停止："+error.Message,"厚涂小站");}}
-    async void Closing(object sender,FormClosingEventArgs e){if(allowClose)return;e.Cancel=true;if(busy&&!Program.Smoke){Hide();tray.Visible=true;tray.ShowBalloonTip(3500,"厚涂小站","图片仍在后台处理，双击托盘图标返回。",ToolTipIcon.Info);return;}if(exiting)return;exiting=true;try{if(ownedServer)await StopServer();allowClose=true;Close();}catch{exiting=false;Restore();}}
+    async Task Exit(){if(exiting)return;if(exportInFlight){Restore();exportText.Text="请先完成导出保存，或取消另存对话框，再退出程序。";exportsBar.Visible=true;return;}if(busy&&MessageBox.Show("仍有图片或工作流正在处理。退出会中断当前步骤，已保存的结果会保留。\n\n停止处理并退出？","厚涂小站",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;exiting=true;try{await StopServer();allowClose=true;Close();}catch(Exception error){exiting=false;MessageBox.Show("服务未能停止："+error.Message,"厚涂小站");}}
+    async void Closing(object sender,FormClosingEventArgs e){if(allowClose)return;e.Cancel=true;if(WorkInProgress&&!Program.Smoke){Hide();tray.Visible=true;tray.ShowBalloonTip(3500,"厚涂小站",exportInFlight?"导出仍在保存，双击托盘图标返回。":"图片仍在后台处理，双击托盘图标返回。",ToolTipIcon.Info);return;}if(exiting)return;exiting=true;try{if(ownedServer)await StopServer();allowClose=true;Close();}catch{exiting=false;Restore();}}
+    string ReadExportFolder(){
+        if(Program.Smoke)return Path.Combine(Program.Root,"tmp","desktop-export-smoke");
+        try{var settings=Program.Read(Path.Combine(Program.Root,"data","desktop-export-settings.json"));string folder=Convert.ToString(settings["lastFolder"]);if(Path.IsPathRooted(folder)&&Directory.Exists(folder))return Path.GetFullPath(folder);}catch{}
+        return Path.Combine(Program.Root,"data","exports");
+    }
+    void RememberExportFolder(string target){
+        lastExportFolder=Path.GetDirectoryName(target);exportFolder.Enabled=true;
+        if(!Program.Smoke)Program.Write(Path.Combine(Program.Root,"data","desktop-export-settings.json"),new{schemaVersion=1,lastFolder=lastExportFolder});
+    }
+    bool PermittedExport(string address){
+        Uri uri;if(!Own(address)||!Uri.TryCreate(address,UriKind.Absolute,out uri)||uri.UserInfo.Length!=0)return false;
+        const string id="[a-f0-9-]{36}";
+        var path=uri.AbsolutePath;
+        return System.Text.RegularExpressions.Regex.IsMatch(path,"^/api/(?:logs/exports|studio/downloads|desktop/downloads)/"+id+"$")||
+            System.Text.RegularExpressions.Regex.IsMatch(path,"^/api/image-imports/"+id+"/original$")||
+            System.Text.RegularExpressions.Regex.IsMatch(path,"^/api/layers/"+id+"/project$")||
+            System.Text.RegularExpressions.Regex.IsMatch(path,"^/downloads/package/"+id+"$")||
+            (System.Text.RegularExpressions.Regex.IsMatch(uri.Query,@"(?:^\?|&)download(?:[=&]|$)") &&
+            (System.Text.RegularExpressions.Regex.IsMatch(path,"^/api/workflows/"+id+"/assets/[a-f0-9]{64}$")||
+            System.Text.RegularExpressions.Regex.IsMatch(path,"^/images/"+id+"/(?:source|result(?:-"+id+")?)\\.(?:png|jpg|webp)$")));
+    }
+    void ExportReceipt(string requestId,string source,string status,string name,long bytes,string detail){
+        // Send only to the still-owned top-level document. The receipt contains no private filesystem path.
+        if(String.IsNullOrEmpty(requestId)||view.CoreWebView2==null||!Own(source)||!Own(view.CoreWebView2.Source))return;
+        try{view.CoreWebView2.PostWebMessageAsJson(Program.Json.Serialize(new{type="houtu-export-result",requestId=requestId,status=status,name=name,bytes=bytes,message=detail}));}catch{}
+    }
     async void ExportMessage(object sender,CoreWebView2WebMessageReceivedEventArgs e){
         if(!Own(e.Source))return;
+        string requestId=null;
         try{
-            var message=Program.Json.Deserialize<Dictionary<string,object>>(e.TryGetWebMessageAsString());
-            if(message==null||!message.ContainsKey("type")||!message.ContainsKey("url")||Convert.ToString(message["type"])!="saveExport")return;
-            var address=Convert.ToString(message["url"]);
-            Uri uri;
-            if(!Own(address)||!Uri.TryCreate(address,UriKind.Absolute,out uri)||uri.UserInfo.Length!=0)return;
-            const string id="[a-f0-9-]{36}";
-            var path=uri.AbsolutePath;
-            bool permitted=System.Text.RegularExpressions.Regex.IsMatch(path,"^/api/(?:logs/exports|studio/downloads|desktop/downloads)/"+id+"$")||
-                System.Text.RegularExpressions.Regex.IsMatch(path,"^/api/image-imports/"+id+"/original$")||
-                System.Text.RegularExpressions.Regex.IsMatch(path,"^/api/layers/"+id+"/project$")||
-                System.Text.RegularExpressions.Regex.IsMatch(path,"^/downloads/package/"+id+"$")||
-                (System.Text.RegularExpressions.Regex.IsMatch(uri.Query,@"(?:^\?|&)download(?:[=&]|$)") &&
-                (System.Text.RegularExpressions.Regex.IsMatch(path,"^/api/workflows/"+id+"/assets/[a-f0-9]{64}$")||
-                System.Text.RegularExpressions.Regex.IsMatch(path,"^/images/"+id+"/(?:source|result(?:-"+id+")?)\\.(?:png|jpg|webp)$")));
-            if(!permitted)return;
-            await SaveLocalExport(address,message.ContainsKey("name")?Convert.ToString(message["name"]):null);
-        }catch{}
+            var data=Program.Json.Deserialize<Dictionary<string,object>>(e.TryGetWebMessageAsString());
+            if(data==null||!data.ContainsKey("type")||!data.ContainsKey("url")||Convert.ToString(data["type"])!="saveExport")return;
+            if(data.ContainsKey("requestId")){Guid id;if(Guid.TryParse(Convert.ToString(data["requestId"]),out id))requestId=Convert.ToString(data["requestId"]);}
+            var address=Convert.ToString(data["url"]);
+            if(!PermittedExport(address)){ExportReceipt(requestId,e.Source,"error",null,0,"此地址不能作为本机导出文件保存。");return;}
+            await SaveLocalExport(address,data.ContainsKey("name")?Convert.ToString(data["name"]):null,requestId,e.Source);
+        }catch(Exception error){string detail=ExportError(error);exportText.Text="导出失败 · "+detail;exportsBar.Visible=true;ExportReceipt(requestId,e.Source,"error",null,0,detail);}
     }
     async void ExportStarted(object sender,CoreWebView2DownloadStartingEventArgs e){
         var address=e.DownloadOperation.Uri;
-        if(!Own(address)){e.Cancel=true;e.Handled=true;return;}
         var name=Path.GetFileName(e.ResultFilePath);
-        e.Handled=true;
-        e.Cancel=true;
-        await SaveLocalExport(address,name);
+        e.Handled=true;e.Cancel=true;
+        if(!PermittedExport(address))return;
+        await SaveLocalExport(address,name,null,null);
     }
-    async Task SaveLocalExport(string address,string name){
+    internal static string ExportName(string requested,string disposition,string address,string mime){
+        string name=String.IsNullOrWhiteSpace(requested)?disposition:requested;
+        if(String.IsNullOrWhiteSpace(name))name=Path.GetFileName(new Uri(address).AbsolutePath);
+        name=(name??"").Trim('"');
+        foreach(char c in Path.GetInvalidFileNameChars())name=name.Replace(c,'_');
+        name=name.Trim().TrimEnd('.',' ');
+        string ext=Path.GetExtension(name),type=(mime??"").ToLowerInvariant();
+        string inferred=type=="image/png"?".png":type=="image/jpeg"?".jpg":type=="image/webp"?".webp":type=="image/gif"?".gif":type=="image/tiff"?".tiff":type=="image/bmp"?".bmp":type=="image/svg+xml"?".svg":type=="application/zip"||type=="application/x-zip-compressed"?".zip":type=="application/json"?".json":type=="text/plain"?".txt":type=="text/csv"?".csv":type=="application/pdf"?".pdf":null;
+        if(inferred==null&&new Uri(address).AbsolutePath.StartsWith("/api/logs/exports/",StringComparison.Ordinal))inferred=".zip";
+        // A header filename can supply a missing extension for an octet-stream response.
+        if(inferred==null&&!String.IsNullOrWhiteSpace(disposition)){
+            string safeHeader=disposition.Trim('"');foreach(char c in Path.GetInvalidFileNameChars())safeHeader=safeHeader.Replace(c,'_');
+            inferred=Path.GetExtension(safeHeader);
+        }
+        if(!String.IsNullOrEmpty(inferred)&&!System.Text.RegularExpressions.Regex.IsMatch(inferred,@"^\.[A-Za-z0-9]{1,12}$"))inferred=null;
+        if(String.IsNullOrEmpty(ext))ext=String.IsNullOrEmpty(inferred)?".bin":inferred;
+        else if(!String.IsNullOrEmpty(inferred)&&!(type=="image/jpeg"&&(ext.Equals(".jpeg",StringComparison.OrdinalIgnoreCase)||ext.Equals(".jpg",StringComparison.OrdinalIgnoreCase))))ext=inferred;
+        string stem=Path.GetFileNameWithoutExtension(name);
+        if(stem.Length==0)stem="导出文件";
+        if(stem.Length>110)stem=stem.Substring(0,110);
+        string device=stem.Split('.')[0].ToUpperInvariant();
+        if(new[]{"CON","PRN","AUX","NUL","COM1","COM2","COM3","COM4","COM5","COM6","COM7","COM8","COM9","LPT1","LPT2","LPT3","LPT4","LPT5","LPT6","LPT7","LPT8","LPT9"}.Contains(device))stem="_"+stem;
+        return stem+ext;
+    }
+    sealed class ExportFailure : IOException {internal ExportFailure(string detail):base(detail){}}
+    internal static string ExportError(Exception error){
+        // Only our own fixed messages may enter a web receipt. OS exception messages can include private paths.
+        if(error is ExportFailure)return error.Message;
+        if(error is UnauthorizedAccessException||error is System.Security.SecurityException)return "没有权限保存到所选位置，请选择其他文件夹。";
+        if(error is OperationCanceledException)return "导出文件传输超时，请重新保存。";
+        if(error is HttpRequestException)return "无法连接本机导出文件，请从原步骤重新导出。";
+        if(error is IOException){
+            int code=error.HResult&65535;
+            if(code==32||code==33)return "所选文件正被其他程序占用，请关闭文件或使用其他名称。";
+            if(code==39||code==112)return "所选磁盘空间不足，请清理空间或选择其他磁盘。";
+            if(code==2||code==3)return "所选保存位置已不存在，请选择其他文件夹。";
+            if(code==80||code==183)return "所选位置已出现同名文件，请重新保存并确认覆盖。";
+            return "无法写入导出文件，请检查保存位置和磁盘空间后重试。";
+        }
+        return "导出失败，请检查保存位置后重试。";
+    }
+    async Task SaveLocalExport(string address,string name,string requestId,string source){
+        if(exiting&&!Program.Smoke){ExportReceipt(requestId,source,"error",null,0,"程序正在退出，请重新打开后导出。");return;}
+        if(exportInFlight){ExportReceipt(requestId,source,"error",null,0,"另一个导出正在保存，请完成后重试。");return;}
+        exportInFlight=true;
         string temp=null;
         try{
-            exportText.Text="正在保存本机导出文件…";exportsBar.Visible=true;
+            exportText.Text="正在准备导出文件…";exportsBar.Visible=true;
             using(var client=new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false})){
                 client.Timeout=TimeSpan.FromMinutes(10);
                 using(var response=await client.GetAsync(address,HttpCompletionOption.ResponseHeadersRead)){
                     if(response.StatusCode!=System.Net.HttpStatusCode.OK)
-                        throw new IOException("本机文件返回 "+(int)response.StatusCode+"，请从原步骤重新导出。");
-                    string folder=Path.Combine(Program.Root,"data","exports");
-                    Directory.CreateDirectory(folder);
-                    if(!String.Equals(new DirectoryInfo(folder).FullName,folder,StringComparison.OrdinalIgnoreCase)||
-                        (File.GetAttributes(folder)&FileAttributes.ReparsePoint)!=0)throw new IOException("本机导出目录不可写。");
-                    if(String.IsNullOrWhiteSpace(name)){
-                        var disposition=response.Content.Headers.ContentDisposition;
-                        name=disposition==null?null:disposition.FileNameStar??disposition.FileName;
-                        if(String.IsNullOrWhiteSpace(name))name=Path.GetFileName(new Uri(address).AbsolutePath);
+                        throw new ExportFailure("本机文件返回 "+(int)response.StatusCode+"，请从原步骤重新导出。");
+                    var disposition=response.Content.Headers.ContentDisposition;
+                    string headerName=disposition==null?null:disposition.FileNameStar??disposition.FileName;
+                    string mime=response.Content.Headers.ContentType==null?null:response.Content.Headers.ContentType.MediaType;
+                    name=ExportName(name,headerName,address,mime);
+                    string target;bool replace=false;
+                    if(Program.Smoke){
+                        // Explicit smoke mode uses a private, disposable directory only; production always prompts.
+                        string folder=Path.Combine(Program.Root,"tmp","desktop-export-smoke");Directory.CreateDirectory(folder);target=Path.Combine(folder,name);
+                        if(File.Exists(target))throw new IOException("Smoke export already exists.");
+                    }else using(var dialog=new SaveFileDialog()){
+                        dialog.Title="另存导出文件";dialog.FileName=name;dialog.InitialDirectory=lastExportFolder;
+                        dialog.DefaultExt=Path.GetExtension(name).TrimStart('.');dialog.AddExtension=true;
+                        dialog.Filter="导出文件 (*"+Path.GetExtension(name)+")|*"+Path.GetExtension(name)+"|所有文件 (*.*)|*.*";
+                        dialog.OverwritePrompt=true;dialog.CheckPathExists=true;dialog.ValidateNames=true;dialog.RestoreDirectory=true;
+                        if(dialog.ShowDialog(this)!=DialogResult.OK){exportText.Text="已取消保存";ExportReceipt(requestId,source,"cancelled",name,0,"已取消保存。");return;}
+                        target=Path.GetFullPath(dialog.FileName);replace=File.Exists(target);
                     }
-                    if(String.IsNullOrWhiteSpace(name))name="导出文件";
-                    name=name.Trim('"');
-                    foreach(char c in Path.GetInvalidFileNameChars())name=name.Replace(c,'_');
-                    name=name.Trim().TrimEnd('.');
-                    if(name.Length==0)name="导出文件";
-                    temp=Path.Combine(folder,Guid.NewGuid().ToString("N")+".part");
+                    exportText.Text="正在保存 "+Path.GetFileName(target)+"…";
+                    temp=Path.Combine(Path.GetDirectoryName(target),".houtu-"+Guid.NewGuid().ToString("N")+".part");
                     using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None,65536,true))
                     using(var input=await response.Content.ReadAsStreamAsync())
                         await input.CopyToAsync(output);
-                    if(response.Content.Headers.ContentLength.HasValue&&response.Content.Headers.ContentLength.Value!=new FileInfo(temp).Length)
-                        throw new IOException("导出文件不完整，请重新保存。");
+                    long bytes=new FileInfo(temp).Length;
+                    if(response.Content.Headers.ContentLength.HasValue&&response.Content.Headers.ContentLength.Value!=bytes)
+                        throw new ExportFailure("导出文件不完整，请重新保存。");
                     IEnumerable<string> hashes;
                     if(response.Headers.TryGetValues("X-Houtu-Content-SHA256",out hashes)){
                         string actual;
                         using(var sha=SHA256.Create())using(var file=File.OpenRead(temp))
                             actual=BitConverter.ToString(sha.ComputeHash(file)).Replace("-","");
                         if(!String.Equals(actual,hashes.FirstOrDefault(),StringComparison.OrdinalIgnoreCase))
-                            throw new IOException("导出文件校验失败，请重新保存。");
+                            throw new ExportFailure("导出文件校验失败，请重新保存。");
                     }
-                    var stem=Path.GetFileNameWithoutExtension(name);var ext=Path.GetExtension(name);
-                    if(stem.Length>110)stem=stem.Substring(0,110);
-                    name=stem+ext;
-                    for(int i=0;;i++){
-                        var target=Path.Combine(folder,i==0?name:stem+" ("+i+")"+ext);
-                        try{File.Move(temp,target);temp=null;exportText.Text="已保存 "+Path.GetFileName(target);break;}
-                        catch(IOException){if(i>=999||!File.Exists(target))throw;}
-                    }
+                    // Same-directory moves/replacements are atomic on supported Windows filesystems.
+                    // Never delete the old target as a fallback, or overwrite a file that appeared after selection.
+                    if(replace)File.Replace(temp,target,null);else File.Move(temp,target);
+                    temp=null;
+                    string settingsWarning=null;
+                    try{RememberExportFolder(target);}catch{settingsWarning="（未能记住此目录）";}
+                    exportText.Text="已保存 "+Path.GetFileName(target)+settingsWarning;
+                    ExportReceipt(requestId,source,"saved",Path.GetFileName(target),bytes,"已保存。");
                 }
             }
-        }catch(Exception error){exportText.Text="导出失败 · "+error.Message;}
-        finally{if(temp!=null)try{File.Delete(temp);}catch{}}
+        }catch(Exception error){string detail=ExportError(error);exportText.Text="导出失败 · "+detail;ExportReceipt(requestId,source,"error",name,0,detail);}
+        finally{if(temp!=null)try{File.Delete(temp);}catch{}exportInFlight=false;}
     }
     async Task ProbeExport(string kind,string name,string script){
         smokePhase="download-"+kind;
-        string file=Path.Combine(Program.Root,"data/exports",name);
+        string file=Path.Combine(Program.Root,"tmp/desktop-export-smoke",name);
         if(File.Exists(file))throw new IOException("Smoke output already exists: "+name);
         await view.CoreWebView2.ExecuteScriptAsync(script);
         for(int i=0;i<160&&!File.Exists(file);i++)await Task.Delay(100);
@@ -228,7 +297,7 @@ internal sealed class StudioWindow : Form {
                 string file=stem+"-成片."+ext;
                 string mime=ext=="png"?"image/png":"image/jpeg";
                 await ProbeExport("sample-"+ext,file,"(()=>{document.querySelector('#exportFormat').value='"+mime+"';document.querySelector('#doExport').click();})()");
-                using(var image=Image.FromFile(Path.Combine(Program.Root,"data/exports",file))){
+                using(var image=Image.FromFile(Path.Combine(Program.Root,"tmp/desktop-export-smoke",file))){
                     if(image.Width!=width||image.Height!=height)throw new IOException("Private image dimensions changed");
                     var kind=ext=="png"?System.Drawing.Imaging.ImageFormat.Png:System.Drawing.Imaging.ImageFormat.Jpeg;
                     if(!image.RawFormat.Equals(kind))throw new IOException("Private image format changed");

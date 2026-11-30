@@ -32,7 +32,7 @@ export function createWorkbenchTools({ mount, api, pin, identify, accept, announ
   const closeButton = mount.querySelector('#closeAdvanced');
   const applyButton = mount.querySelector('#applyAdvanced');
   const status = mount.querySelector('#advancedStatus');
-  let session, ticket = 0, applying = false, focusReturn = null, readyTimer;
+  let session, ticket = 0, applying = false, saving=0, focusReturn = null, readyTimer;
 
   function feedback(message, error = false) {
     status.textContent = message;
@@ -45,7 +45,7 @@ export function createWorkbenchTools({ mount, api, pin, identify, accept, announ
     slot.replaceChildren();
   }
   function close({ discardView = false } = {}) {
-    if (applying) return;
+    if (applying||saving) return;
     ticket++;
     clearTimeout(readyTimer);
     if (discardView || !session?.ready) discard();
@@ -74,7 +74,7 @@ export function createWorkbenchTools({ mount, api, pin, identify, accept, announ
     slot.replaceChildren(frame);
   }
   async function open(input) {
-    if (applying) return;
+    if (applying||saving) return;
     const url = toolURL(input);
     if (!url) return;
     const request = ++ticket;
@@ -116,7 +116,7 @@ export function createWorkbenchTools({ mount, api, pin, identify, accept, announ
   }
   async function apply() {
     const current = session;
-    if (!current?.ready || applying) return;
+    if (!current?.ready || applying||saving) return;
     applying = true;
     closeButton.disabled = applyButton.disabled = true;
     try {
@@ -157,26 +157,26 @@ export function createWorkbenchTools({ mount, api, pin, identify, accept, announ
       applyButton.hidden = ['/workflows/','/lab/'].includes(url.pathname);
       applyButton.textContent = session.identity ? '应用到当前照片' : '带回画布';
       feedback('');
-    } else if (!applying && data.token === session.childToken) {
+    } else if (data.type==='save'&&data.token===session.childToken) {
+      const current=session,frame=event.source,requestId=data.requestId;
+      const reply=value=>{if(typeof requestId==='string'&&requestId.length<=100)frame.postMessage({scope:'houtu-workbench-export-result',token:data.token,requestId,...value},location.origin);};
+      if(applying){reply({error:'工具正在应用到照片，请完成后再保存。'});return;}
+      saving++;closeButton.disabled=applyButton.disabled=true;
+      void(async()=>{
+        try{const url=new URL(data.url);if(url.origin!==location.origin||url.username||url.password||!/^\/(?:api\/|images\/|downloads\/)/.test(url.pathname))throw Error('导出地址无效。');
+          let receipt;if(window.houtuDocuments){window.houtuDocuments.postMessage(JSON.stringify({type:'saveUrl',url:url.href,name:data.name,mime:data.mime}));receipt={status:'submitted'};}
+          else if(window.houtuSaveExport)receipt=await window.houtuSaveExport(url.href,data.name,data.mime);
+          else{const anchor=document.createElement('a');anchor.href=url.href;anchor.download=typeof data.name==='string'?data.name.slice(0,150):'';document.body.append(anchor);anchor.click();anchor.remove();receipt={status:'submitted'};}
+          reply({receipt});if(session===current)feedback(receipt.status==='saved'?'文件已保存。':receipt.status==='cancelled'?'已取消保存。':'文件已交给系统，请查看保存结果。');
+        }catch(error){reply({error:error.message});if(session===current)feedback(error.message,true);}
+        finally{saving--;closeButton.disabled=applyButton.disabled=Boolean(applying||saving);}
+      })();
+    } else if (!applying&&!saving && data.token === session.childToken) {
       if (data.type === 'tool') {
         const url=toolURL(data.url);
         if(url)load(url);
       } else if (data.type === 'settings') { close(); onSettings?.(data.url); }
-      else if (data.type === 'save') {
-        try {
-          const url = new URL(data.url);
-          if (url.origin !== location.origin || !/^\/(?:api\/|images\/|downloads\/)/.test(url.pathname)) return;
-          if (window.houtuDocuments) window.houtuDocuments.postMessage(JSON.stringify({type:'saveUrl',url:url.href,name:data.name,mime:data.mime}));
-          else {
-            const anchor = document.createElement('a');
-            anchor.href = url.href;
-            anchor.download = typeof data.name==='string' ? data.name.slice(0,150) : '';
-            document.body.append(anchor);
-            anchor.click();
-            anchor.remove();
-          }
-        } catch {}
-      } else if (data.type === 'error' && typeof data.message==='string') feedback(data.message.slice(0,250),true);
+      else if (data.type === 'error' && typeof data.message==='string') feedback(data.message.slice(0,250),true);
     }
   });
   return { open, close, isOpen:() => !mount.hidden };

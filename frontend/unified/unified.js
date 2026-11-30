@@ -624,9 +624,11 @@ function exportDialog(){
         caption(c,snapshot.caption,0,0,canvas.width,canvas.height);
         if(mime==='image/jpeg'){c.globalCompositeOperation='destination-over';c.fillStyle='white';c.fillRect(0,0,canvas.width,canvas.height);}
         const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('图片编码失败。')),mime,mime==='image/jpeg'?encoderQuality:undefined));
-        const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=p.name.replace(/\.[^.]+$/,'')+suffix+'.'+(mime==='image/jpeg'?'jpg':'png');
-        document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-        if(button.isConnected)$('dialog').close();announce('已生成 '+canvas.width+'×'+canvas.height+' '+(mime==='image/jpeg'?'JPEG':'PNG')+' · '+(blob.size/1000000).toFixed(2)+' MB；'+(window.houtuDesktopExports?'正在保存…':'已交给浏览器下载。'));
+        const name=p.name.replace(/\.[^.]+$/,'')+suffix+'.'+(mime==='image/jpeg'?'jpg':'png');button.textContent='正在选择位置并保存…';
+        let receipt;if(window.houtuSaveBlob)receipt=await window.houtuSaveBlob(blob,name);else{const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);receipt={status:'submitted'};}
+        const size=canvas.width+'×'+canvas.height+' '+(mime==='image/jpeg'?'JPEG':'PNG')+' · '+(blob.size/1000000).toFixed(2)+' MB';
+        if(receipt.status==='cancelled')announce('已取消保存，可重新选择位置。');
+        else{if(button.isConnected)$('dialog').close();announce((receipt.status==='saved'?'已保存 ':'已生成 ')+size+(receipt.status==='saved'?'':'；已交给系统，请查看保存结果。'));}
       }catch(error){announce(error.message);}finally{ui.exporting=false;button.disabled=false;format.disabled=quality.disabled=false;button.textContent='导出图片';updateChrome();}
     },'primary wide','doExport');
     button.disabled=true;body.append(button);
