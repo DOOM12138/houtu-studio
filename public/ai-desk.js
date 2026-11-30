@@ -92,12 +92,12 @@ export function createAiDesk(host){
  const old=button('单项精修工具',()=>{if(!locked)host.classic?.();});if(host.classic)legacy.append(old);
  scroll.append(dataArea,progress,other);if(host.classic)scroll.append(legacy);footer.append(message,submit);pane.append(scroll,footer);root.append(tabs,pane);
  let mode='auto',epoch=0,boundKey='',draft=deskDefaults(),runs={auto:null,semi:null},active=false,locked=false,scopePicker=null;
- let notice='',adopted=null,paintedKey='',timer=null,polling=false,shownState='',readyToRecover=null;
+ let notice='',noticeIsError=false,adopted=null,paintedKey='',timer=null,polling=false,shownState='',readyToRecover=null,readSequence=0;
  let pendingPreparations={auto:null,semi:null};
  let inspected={auto:null,semi:null};
  const models={plan:host.planningModel||null,image:host.generationModel||null};
  const modeButtons={};const chosen=()=>runs[mode];const stateAt=id=>draft.parameters[id]||(draft.parameters[id]={});
- function tell(s){notice=s;message.textContent=s;}
+ function tell(s,error=false){notice=s;noticeIsError=error;message.textContent=s;}
  function persist(){
   if(!boundKey)return;
   try{
@@ -113,12 +113,12 @@ export function createAiDesk(host){
  function stopTimer(){clearTimeout(timer);timer=null;}
  const executing=run=>!!run&&(run.busy||['running','pausing'].includes(run.queue));
  const otherMode=()=>mode==='auto'?'semi':'auto';
- function armPoll(){stopTimer();if(active&&(executing(chosen())||executing(runs[otherMode()])))timer=setTimeout(()=>poll().catch(()=>{}),900);}
+ function armPoll(){stopTimer();if(active&&!locked&&(executing(chosen())||executing(runs[otherMode()])))timer=setTimeout(()=>poll().catch(()=>{}),900);}
  async function poll(){
-  if(polling||!active)return;
-  const key=epoch,m=executing(runs[otherMode()])&&!executing(chosen())?otherMode():mode,id=runs[m]?.id;if(!id)return;polling=true;
-  try{const view=await host.api('/api/studio/ai-runs/'+id);if(key===epoch&&runs[m]?.id===id){if(mode===m)accept(view,false);else{runs[m]=view;sync();}}}
-  catch(error){if(key===epoch&&mode===m)tell('暂未读到进度，点击“刷新状态”可重查。');}
+  if(polling||!active||locked)return;
+  const key=epoch,m=executing(runs[otherMode()])&&!executing(chosen())?otherMode():mode,id=runs[m]?.id;if(!id)return;polling=true;const read=++readSequence;
+  try{const view=await host.api('/api/studio/ai-runs/'+id);if(key===epoch&&read===readSequence&&runs[m]?.id===id){if(mode===m)accept(view,false);else{runs[m]=view;sync();}}}
+  catch(error){if(key===epoch&&read===readSequence&&mode===m)tell('暂未读到进度，点击“刷新状态”可重查。',true);}
   finally{polling=false;armPoll();}
  }
  function picture(pic,explicit=false){
@@ -134,9 +134,10 @@ export function createAiDesk(host){
   return run.result;
  }
  function accept(run,force){
+  if(noticeIsError)tell('');
   runs[mode]=run;host.remember?.(mode,run.id);persist();if(!active)return;
   restorePointer(run);
-  const nextKey=JSON.stringify([run.id,run.revision,run.queue,run.busy,run.message,run.agent?.steps.map(s=>s.status)]);
+  const nextKey=JSON.stringify([run.id,run.revision,run.queue,run.busy,run.message,run.resumeBlock,run.agent?.steps.map(s=>s.status)]);
   if(force||shownState!==nextKey){
    shownState=nextKey;render();
    const latest=newestPicture(run);
@@ -173,18 +174,21 @@ export function createAiDesk(host){
   for(const m of ['auto','semi']){modeButtons[m].setAttribute('aria-selected',String(mode===m));modeButtons[m].tabIndex=mode===m?0:-1;modeButtons[m].disabled=locked;}
   pane.setAttribute('aria-labelledby',modeButtons[mode].id);
   const otherBusy=executing(runs[otherMode()]);
-  const unavailable=locked||!h.hasPhoto||!h.signedIn||h.validModel===false||h.busy||busy||otherBusy||run&&!run.current||(!run&&mode==='semi'&&!draft.operations.length)||Boolean(problem);
+  const review=run?.resumeBlock&&!busy&&run.current;
+  const unavailable=locked||(review?false:!h.hasPhoto||!h.signedIn||h.validModel===false||h.busy||busy||otherBusy||run&&!run.current||(!run&&mode==='semi'&&!draft.operations.length)||Boolean(problem));
   submit.disabled=Boolean(unavailable);submit.hidden=!!run?.done;
   const label=step?.name||(mode==='semi'?toolName(draft.operations[0])||'所选功能':'');
-  submit.textContent=locked?'正在提交…':busy?'正在处理…':!h.hasPhoto?'先导入照片':!h.signedIn?'请先登录 ChatGPT':mode==='auto'?(run?'继续全自动':'开始全自动'):(run?'执行下一步':'开始第一步')+(label?' · '+label:'');
-  if(!notice)message.textContent=problem||(otherBusy?names[otherMode()]+'正在运行，可先选功能，完成后再开始。':h.validModel===false?'所选模型暂不可用，请在模型设置中重新选择。':run&&!run.current?'此照片已切换版本，可以查看已保存结果。':'');
+  submit.textContent=locked?'正在提交…':busy?'正在处理…':review?(run.resumeBlock.kind==='quality-review'?'查看验收问题':'查看待处理步骤'):!h.hasPhoto?'先导入照片':!h.signedIn?'请先登录 ChatGPT':mode==='auto'?(run?'继续全自动':'开始全自动'):(run?'执行下一步':'开始第一步')+(label?' · '+label:'');
+  if(review&&!noticeIsError)message.textContent=run.resumeBlock.message;
+  else if(!notice)message.textContent=problem||(otherBusy?names[otherMode()]+'正在运行，可先选功能，完成后再开始。':h.validModel===false?'所选模型暂不可用，请在模型设置中重新选择。':run&&!run.current?'此照片已切换版本，可以查看已保存结果。':run&&!busy&&['paused','error','interrupted'].includes(run.queue)?run.message:'');
+  for(const control of other.querySelectorAll('button'))control.disabled=locked;
   old.disabled=locked;dataArea.inert=locked||busy;
   signInButton.hidden=!host.login||!!h.signedIn;
   signInButton.disabled=locked;
  }
  function changeMode(to){
   if(locked||to===mode&&active)return;
-  stopTimer();epoch++;mode=to;active=true;shownState='';notice='';host.setClassic(false);
+  stopTimer();epoch++;mode=to;active=true;shownState='';notice='';noticeIsError=false;host.setClassic(false);
   restorePointer(chosen());
   persist();render();if(chosen()||executing(runs[otherMode()]))void poll();else if(boundKey)void loadSaved(mode);armPoll();
  }
@@ -302,6 +306,7 @@ export function createAiDesk(host){
   }else{
    const next=currentStep();
    progress.append(el('h3',run.done?'已完成':names[mode]+'进度'));
+   if(run.resumeBlock){const block=el('div',undefined,'desk-resume-block');block.append(el('strong',run.resumeBlock.kind==='quality-review'?'成片验收未通过':'有步骤需要处理'),el('p',run.resumeBlock.message));progress.append(block);}
    const steps=run.agent?.steps||run.steps;const list=el('ol',undefined,'desk-progress');
    for(const s of steps){
     const li=el('li'),label=el('span',s.name,'step-label');li.dataset.deskStep=s.id;if(s.id===run.next||s.status==='running')li.setAttribute('aria-current','step');
@@ -326,23 +331,25 @@ export function createAiDesk(host){
    if(inspected[mode]===run.id&&newestPicture(run))other.append(button('返回最新成片',()=>{
     inspected[mode]=null;picture(newestPicture(run),'follow');tell('');render();
    },'','desk-follow'));
-   other.append(button('刷新状态',()=>poll()));
+   other.append(button('刷新状态',()=>act(async guard=>{tell('正在刷新状态…');const view=await host.api('/api/studio/ai-runs/'+run.id);if(guard()){tell('');accept(view,true);if(!executing(view))tell(view.resumeBlock?.message||view.message||'已刷新状态。');}})));
    const a=el('a','完整工作流');a.href='/workflows/?id='+run.workflowId;other.append(a);
    if(run.agent&&(run.queue==='paused'||run.queue==='error')){const g=el('a','检查蒙版或确认质量');g.href='/studio/?project='+run.id+'&photo='+run.photoId+'&agent='+run.agent.id;other.append(g);}
    if(!run.busy)other.append(button('另开一轮',()=>{
+    if(locked)return;stopTimer();epoch++;readSequence++;
     inspected[mode]=null;runs[mode]=null;readyToRecover&&delete readyToRecover[mode];pendingPreparations[mode]=null;host.remember?.(mode,null);restorePointer(null);adopted=adopted||run.result;shownState='';tell('新一轮将使用当前查看的图片。');persist();render();
    }));
   }
   sync();
  }
  async function act(fn){
-  if(locked||!active)return;locked=true;tell('');sync();const key=epoch,guard=()=>key===epoch&&active;
-  try{await fn(guard);}catch(e){if(guard())tell(e.message||'本机连接暂时中断，请刷新进度。');}
+  if(locked||!active)return;locked=true;stopTimer();readSequence++;tell('');sync();const key=epoch,guard=()=>key===epoch&&active;
+  try{await fn(guard);}catch(e){if(guard())tell(e.message||'本机连接暂时中断，请刷新进度。',true);}
   finally{if(key===epoch){locked=false;sync();armPoll();}}
  }
  async function main(guard){
+  const blocked=chosen();if(blocked?.resumeBlock&&blocked.current&&!blocked.busy){tell(blocked.resumeBlock.message);location.assign('/studio/?project='+blocked.id+'&photo='+blocked.photoId+'&agent='+blocked.resumeBlock.agentId);return;}
   if(executing(runs[otherMode()]))throw Error('另一模式仍在运行，请先等本步结束。');
-  const p=inputProblem();if(p)throw Error(p);let run=chosen();
+  const p=inputProblem();if(p)throw Error(p);let run=chosen();const continuing=!!run;
   if(!run){
    const source=host.pinDisplayed?await host.pinDisplayed():adopted||await host.pin();
    if(!guard())return;
@@ -360,16 +367,17 @@ export function createAiDesk(host){
   const step=run.steps.find(s=>s.id===run.next);if(!step||run.busy)return;
   const params=step.operation?stateAt(step.operation):{};
   const request={step:step.id,revision:run.revision,workflowId:run.workflowId,...(['retouch','agent'].includes(step.type)?connectionInput(host.state()):{}),...(step.operation?{options:stageOptions(step.operation,params),references:params.references||[],...(params.protectionMask?{protectionMask:params.protectionMask}:{})}:{})};
-  try{const next=await host.api('/api/studio/ai-runs/'+run.id+'/next',request);if(guard())accept(next,true);}
+  tell(mode==='auto'?(continuing?'正在恢复全自动…':'正在启动全自动…'):'正在提交本步…');
+  try{const next=await host.api('/api/studio/ai-runs/'+run.id+'/next',request);if(guard()){tell('');accept(next,true);}}
   catch(error){if(guard()){try{accept(await host.api('/api/studio/ai-runs/'+run.id),true);}catch{} }throw error;}
  }
  async function loadSaved(m){
   const id=readyToRecover?.[m];if(!id||runs[m]||!active)return;
-  const t=epoch;try{const run=await host.api('/api/studio/ai-runs/'+id);if(t===epoch&&mode===m&&(host.owns?host.owns(run.origin):(!boundKey||keyFor(run.origin)===boundKey)))accept(run,true);}
-  catch(e){if(t===epoch)tell(e.message);}
+  const t=epoch,read=++readSequence;try{const run=await host.api('/api/studio/ai-runs/'+id);if(t===epoch&&read===readSequence&&mode===m&&(host.owns?host.owns(run.origin):(!boundKey||keyFor(run.origin)===boundKey)))accept(run,true);}
+  catch(e){if(t===epoch&&read===readSequence)tell(e.message,true);}
  }
  function sourceChanged(ref,documentKey){
-  ++epoch;locked=false;stopTimer();runs={auto:null,semi:null};pendingPreparations={auto:null,semi:null};inspected={auto:null,semi:null};readyToRecover=null;draft=deskDefaults();boundKey=documentKey||keyFor(ref)||'';adopted=null;paintedKey='';notice='';shownState='';
+  ++epoch;locked=false;stopTimer();runs={auto:null,semi:null};pendingPreparations={auto:null,semi:null};inspected={auto:null,semi:null};readyToRecover=null;draft=deskDefaults();boundKey=documentKey||keyFor(ref)||'';adopted=null;paintedKey='';notice='';noticeIsError=false;shownState='';
   try{const raw=boundKey&&JSON.parse(sessionStorage.getItem('houtu-desk:'+boundKey));if(raw){if(raw.draft)draft={...draft,...raw.draft,auto:{...draft.auto,...raw.draft.auto}};mode=names[raw.mode]?raw.mode:mode;readyToRecover=raw.ids;pendingPreparations=raw.pending||pendingPreparations;}}catch{}
   if(Number.isInteger(draft.auto.paintLevel)&&draft.auto.paintLevel>PAINT_LEVEL_MAX)draft.auto.paintLevel=PAINT_LEVEL_MAX;
   for(const [id,p] of Object.entries(draft.parameters||{}))if(['anime','cos'].includes(deskTools.get(id)?.style)&&Number.isInteger(p.level)&&p.level>PAINT_LEVEL_MAX)p.level=PAINT_LEVEL_MAX;

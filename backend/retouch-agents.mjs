@@ -143,13 +143,40 @@ export class RetouchAgents{
    return {...imageState,imageAsset:saved.id,engine:job.account?.kind==='relay'?'openai-compatible-image':'ChatGPT-image',action:action.id,account:accountSnapshot(job.account),model:w.config.generationModel,resolvedModel:job.resolvedModel||null,repair};
   }finally{run.childJobId=null;}
  }
+ async qualityResumeBlock(w){
+  const priorCheck=[...w.steps].reverse().find(n=>['check','recheck'].includes(n.id)&&completed(n));
+  let guidedPending=await faceDirectionReviewPending(this,w);
+  if(w.guidedFinish&&w.branchOrigin?.step==='repair'&&!completed(w.steps.find(n=>n.id==='recheck'))&&(!completed(w.steps.find(n=>n.id==='repair'))||w.steps.find(n=>n.id==='repair').output?.engine==='guided-local-finishing')){
+   const origin=await this.get(w.branchOrigin.workflowId),verified=await prepareGuidedFinish(this,origin,'repair',w.guidedFinish);
+   guidedPending=verified.sourceReviewAttempt===w.guidedFinish.sourceReviewAttempt&&verified.sourceReviewAsset===w.guidedFinish.sourceReviewAsset&&verified.sourceReviewWorkflow===w.guidedFinish.sourceReviewWorkflow;
+  }
+  if(w.faceBalance&&w.branchOrigin?.step==='repair'&&!completed(w.steps.find(n=>n.id==='recheck'))&&(!completed(w.steps.find(n=>n.id==='repair'))||w.steps.find(n=>n.id==='repair').output?.engine==='user-feedback-face-light-balance')){
+   const origin=await this.get(w.branchOrigin.workflowId),verified=prepareFaceBalance(origin,'repair',w.faceBalance);
+   guidedPending=verified.sourceReviewAttempt===w.faceBalance.sourceReviewAttempt&&verified.sourceReviewAsset===w.faceBalance.sourceReviewAsset;
+  }
+  const reviewAttempt=priorCheck?.attempts?.at(-1)?.id,accepted=!!reviewAttempt&&w.acceptedChecks?.includes(reviewAttempt);
+  if(priorCheck?.output?.pass===false&&!guidedPending&&!accepted&&!(priorCheck.id==='check'&&w.config.autoRepair&&priorCheck.output.repairable&&priorCheck.output.severity==='minor'&&!completed(w.steps.find(n=>n.id==='recheck'))))return {kind:'quality-review',agentId:w.id,stepId:priorCheck.id,message:'成品检查未通过：'+(priorCheck.output.summary||priorCheck.output.repairDecision?.reason||'需要确认当前结果')+' 请先检查质量，或从对应节点建立新分支。'};
+  return null;
+ }
+ async resumeBlock(id){
+  const w=typeof id==='string'?await this.get(id):id,quality=await this.qualityResumeBlock(w);
+  if(quality)return quality;
+  const node=w.steps.slice(1).find(n=>!completed(n));
+  if(!node||!['error','interrupted'].includes(node.status))return null;
+  const previous=node.output?.requestKey?node.output:[...(node.attempts||[])].reverse().find(a=>a.output?.requestKey||a.output?.childJobId)?.output;
+  if(!previous)return null;
+  const job=(previous.requestKey&&this.render.findRequest(previous.requestKey))||(previous.childJobId&&this.render.getJob(previous.childJobId));
+  if(!job&&previous.submissionState==='not-submitted')return null;
+  if(job&&['done','preparing','generating','cancelling'].includes(job.status))return null;
+  return {kind:'input-required',agentId:w.id,stepId:node.id,message:job?('原图片请求未成功：'+(job.message||node.message||'请检查原请求')+'。请查看原任务；继续不会重新提交失败图片。'):'已有图片请求，但无法确认原任务状态。请核对原请求；不会重复提交。'};
+ }
  async runChild(parentWorkflowId,stepId,inputAsset,context){
   const childId=await this.prepareChild(parentWorkflowId,stepId,inputAsset,context);if(this.active.has(childId))throw fail('此Agent正在执行。');
   const owner=Object.freeze({childId,parentWorkflowId,projectId:context.projectId,photoId:context.photoId}),run={owner,parentWorkflowId,parentState:context.state,pause:false,cancelled:false,control:null,childJobId:null};this.owners.add(owner);this.active.set(childId,run);
   try{
    let w=await this.get(childId);void this.trackBatch(w.batchId,this.studio.active);const command=w.manualCommand,mode=w.config.mode;let executed=0;
    if(command&&command.parentWorkflowId!==parentWorkflowId)throw fail('手动操作对应的父版本已变化。');
-   const priorCheck=[...w.steps].reverse().find(n=>['check','recheck'].includes(n.id)&&completed(n));let guidedPending=await faceDirectionReviewPending(this,w);if(w.guidedFinish&&w.branchOrigin?.step==='repair'&&!completed(w.steps.find(n=>n.id==='recheck'))&&(!completed(w.steps.find(n=>n.id==='repair'))||w.steps.find(n=>n.id==='repair').output?.engine==='guided-local-finishing')){const origin=await this.get(w.branchOrigin.workflowId),verified=await prepareGuidedFinish(this,origin,'repair',w.guidedFinish);guidedPending=verified.sourceReviewAttempt===w.guidedFinish.sourceReviewAttempt&&verified.sourceReviewAsset===w.guidedFinish.sourceReviewAsset&&verified.sourceReviewWorkflow===w.guidedFinish.sourceReviewWorkflow;}if(w.faceBalance&&w.branchOrigin?.step==='repair'&&!completed(w.steps.find(n=>n.id==='recheck'))&&(!completed(w.steps.find(n=>n.id==='repair'))||w.steps.find(n=>n.id==='repair').output?.engine==='user-feedback-face-light-balance')){const origin=await this.get(w.branchOrigin.workflowId),verified=prepareFaceBalance(origin,'repair',w.faceBalance);guidedPending=verified.sourceReviewAttempt===w.faceBalance.sourceReviewAttempt&&verified.sourceReviewAsset===w.faceBalance.sourceReviewAsset;}if(priorCheck?.output?.pass===false&&!guidedPending&&!w.acceptedChecks?.includes(priorCheck.attempts.at(-1).id)&&!(priorCheck.id==='check'&&w.config.autoRepair&&priorCheck.output.repairable&&priorCheck.output.severity==='minor'&&!completed(w.steps.find(n=>n.id==='recheck'))))return {status:'awaiting_review',childWorkflowId:childId,message:'请先确认未通过的成品检查，或从对应节点重新生成新分支。'};
+   const resumeBlock=await this.qualityResumeBlock(w);if(resumeBlock)return {status:'awaiting_review',childWorkflowId:childId,message:resumeBlock.message};
    for(const def of w.steps.slice(1)){
     w=await this.get(childId);const node=w.steps.find(n=>n.id===def.id);if(completed(node))continue;
     if(this.stopping(run))break;if(mode==='manual'&&(!command||command.step!==node.id))break;

@@ -28,5 +28,9 @@ test('full auto pauses on service rejection and preserves receipts across restar
  const agent=await f.ok('/api/retouch-agents/'+run.agent.id),receipt=agent.steps.find(s=>s.id==='shape').output;assert.ok(receipt.childJobId);assert.equal(receipt.generationFailure.blocked,true);
  let job=await f.ok('/api/jobs/'+receipt.childJobId);assert.equal(job.generationFailure.stage,'output');
  const count=f.bridge.images.length;await f.restart();job=await f.ok('/api/jobs/'+job.id);assert.equal(job.generationFailure.requestId,'00000000-0000-4000-8000-000000000001');
- run=await f.ok('/api/studio/ai-runs/'+run.id);await advance();await f.wait(run.id);assert.equal(f.bridge.images.length,count);
+ run=await f.ok('/api/studio/ai-runs/'+run.id);assert.equal(run.resumeBlock.kind,'input-required');assert.match(run.resumeBlock.message,/内容检查/);
+ const before=await f.ok('/api/workflows/'+run.workflowId),blocked=await f.raw('/api/studio/ai-runs/'+run.id+'/next',{workflowId:run.workflowId,revision:run.revision,step:run.next});
+ assert.equal(blocked.status,409);assert.match(blocked.data.error,/原图片请求未成功/);assert.equal(f.bridge.images.length,count);
+ const after=await f.ok('/api/workflows/'+run.workflowId);assert.equal(after.revision,before.revision);assert.deepEqual(after.steps.map(s=>s.attempts.length),before.steps.map(s=>s.attempts.length));
+ assert.deepEqual((await f.ok('/api/jobs/'+receipt.childJobId)).generationFailure,job.generationFailure);
 });

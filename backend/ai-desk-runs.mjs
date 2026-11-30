@@ -81,10 +81,10 @@ export class AiDeskRuns{
    return {id:n.id,name:n.name,type:definition.type,operation:definition.options?.operation||null,status:n.status,skipped:n.output?.skipped===true,attempts:n.attempts.length,inputsFrozen:n.attempts.some(a=>a.output?.requestKey),message:n.message,picture:stepPicture(w,n.id),child:child||null};
   });
   const completed=[...steps].reverse().find(s=>s.picture),busy=this.studio.active?.projectId===id;
-  let agent=null;
+  let agent=null,resumeBlock=null;
   if(project.aiDesk.mode==='auto'){
    const child=steps.find(s=>s.type==='agent')?.child;
-   if(child){const v=await this.agents.view(child);agent={id:child,current:v.current,referenceProvider:v.config.referenceProvider,sceneGuide:v.config.sceneGuide,
+   if(child){const v=await this.agents.view(child);if(!busy&&['paused','error','interrupted'].includes(project.queue.state))resumeBlock=await this.agents.resumeBlock(child);agent={id:child,current:v.current,referenceProvider:v.config.referenceProvider,sceneGuide:v.config.sceneGuide,
      steps:v.steps.map(s=>({id:s.id,name:s.name,status:s.status,skipped:s.output?.skipped===true,message:s.output?.repairDecision?.reason||s.output?.reason||s.message,picture:s.imageOrigin,
       ...(s.id==='references'?{referenceSearch:{count:s.output?.references?.length||0,
        queries:(s.output?.queries||[]).slice(-16).map(({query,provider,status})=>({query,provider,status})),
@@ -92,7 +92,7 @@ export class AiDeskRuns{
      assessment:v.steps.find(s=>s.id==='inspect')?.output?.photoReview||[],plannedActions:(v.steps.find(s=>s.id==='plan')?.output?.plan?.actions||[]).map(({id,skip,reason,assessmentKeys})=>({id,skip,reason,assessmentKeys})),submitted:v.budget.submitted};}
   }
   const source=stepPicture(w,'source'),recordedOrigin=w.sourceOrigin||project.aiDesk.origin;
-  return {id,mode:project.aiDesk.mode,source,origin:w.restoredBackup?source:recordedOrigin,recordedOrigin,name:photo.name,photoId:photo.id,workflowId:w.id,revision:w.revision,steps,agent,queue:project.queue.state,message:project.queue.message,busy,current:photo.workflowId===w.id,done:!pending,next:pending?.id||null,result:completed?.picture||null,previousReview:pending?w.deskReviews?.[pending.id]?.options||null:null};
+  return {id,mode:project.aiDesk.mode,source,origin:w.restoredBackup?source:recordedOrigin,recordedOrigin,name:photo.name,photoId:photo.id,workflowId:w.id,revision:w.revision,steps,agent,resumeBlock,queue:project.queue.state,message:project.queue.message,busy,current:photo.workflowId===w.id,done:!pending,next:pending?.id||null,result:completed?.picture||null,previousReview:pending?w.deskReviews?.[pending.id]?.options||null:null};
  }
  async stop(id,{workflowId}={}){
   const {workflow}=await this.record(id),owner=this.studio.active;
@@ -114,6 +114,11 @@ export class AiDeskRuns{
    const node=w.steps.slice(1).find(n=>n.status!=='done');
    if(!node||this.studio.active?.projectId===id||input.step!==node.id||input.revision!==w.revision)throw error('步骤已变化，请查看当前进度。',409);
    const semi=project.aiDesk.mode==='semi',definition=w.recipe.stages.find(s=>s.id===node.id);
+   if(!semi&&definition.type==='agent'){
+    const child=node.output?.childWorkflowId||w.agentChildren?.[node.id]?.childWorkflowId;
+    const blocked=child?await this.agents.resumeBlock(child):null;
+    if(blocked)throw error(blocked.message,409);
+   }
    let revision=w.revision;
    if(semi&&definition.type==='retouch'){
     const origin=stepPicture(w,node.deps[0]);

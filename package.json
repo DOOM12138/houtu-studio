@@ -37,7 +37,7 @@
     "test:culling-ui": "node scripts/project-node.mjs test/studio-culling-ui.mjs",
     "test:picture-preview-ui": "node scripts/project-node.mjs test/studio-picture-preview-ui.mjs && node scripts/project-node.mjs test/local-passthrough-ui.mjs",
     "test:retouch-tools-ui": "node scripts/project-node.mjs test/retouch-tools-ui.mjs",
-    "test:ai-modes": "node scripts/project-node.mjs test/ai-desk-ui.mjs && node scripts/project-node.mjs test/workbench-shell-ui.mjs && node scripts/project-node.mjs test/native-resolution-ui.mjs",
+    "test:ai-modes": "node scripts/project-node.mjs test/ai-desk-ui.mjs && node scripts/project-node.mjs test/ai-desk-resume-ui.mjs && node scripts/project-node.mjs test/workbench-shell-ui.mjs && node scripts/project-node.mjs test/native-resolution-ui.mjs",
     "test:connections-ui": "node scripts/project-node.mjs test/connection-settings-ui.mjs"
   },
   "keywords": [],
