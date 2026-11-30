@@ -3,7 +3,7 @@ import sharp from 'sharp';
 import {DESKTOP_PHOTO_PIXELS} from '../public/upload-limits.js';
 import {checkPrompt,validateAgentCheck} from './agent-planning.mjs';
 export const CLOUD_AGENT_VERSION='agent-cloud-models-v3';
-export const MASK_CHECK_VERSION='agent-mask-check-v2-minor-details';
+export const MASK_CHECK_VERSION='agent-mask-check-v3-tiny-garment-edges';
 export const needsSubject=config=>agentActions(config).some(id=>['person','belly','clean','shape','outfit','skin','subject-color','background-color','small','effects'].includes(id));
 export const cloudInternalAction=(config,id)=>!!config.hardwarePolicy&&(id==='subject'?needsSubject(config):id==='upscale'&&config.tasks.includes('upscale'));
 export function cloudInternalPrompt(config,id){
@@ -11,12 +11,12 @@ export function cloudInternalPrompt(config,id){
  if(id==='upscale')return '仅对当前成片做细节增强与清晰度提升，尽可能输出原生4K长边。逐像素尊重原有构图、身份、眼型、妆容、发色、服装纹样、光向与颜色；不再次执行厚涂、瘦身、换背景或增加特效。皮肤、发丝与织物纹理清楚但不过锐，不产生新五官、文字或重复细节。保持当前媒介和宽高比。输出一张增强后的图片。';
  throw Error('此节点没有获得云端模型执行授权。');
 }
-export const maskCheckPrompt=()=> '图片1为原图，图片2为待验证的主体黑白蒙版，图片3为同坐标绿色覆盖叠加图。只分析原图实际可见的对象，不能生成图或调用工具。核对位置比例、面部及主要发团、躯干服装、手脚和实际可见的主要道具是否覆盖；背景、路人和灯具应排除。不因原图没有托盘或无法确认额外道具而判定缺失。放宽范围仅限少量孤立发梢、细发丝及小型头饰细环的不连续；这些轻微缺口可以保留为瑕疵，但不能称作精确抠图。漏掉面部、主要发团、肢体、服装块、主要道具，或者整体错位、背景误选、大面积缺口或溢出，均不可放宽。完整性complete及边缘edgesAcceptable仍按严格标准报告；轻微瑕疵另报minorDetailGapsOnly、minorGapTypes和coreComplete、majorEdgeDefects，由程序决定容差。只返回JSON {aligned:boolean,complete:boolean,backgroundExcluded:boolean,edgesAcceptable:boolean,confidence:0..1,coreComplete:boolean,majorEdgeDefects:boolean,minorDetailGapsOnly:boolean,minorGapTypes:[仅可填hair-tip或thin-headpiece；其他缺陷填other],summary:中文具体证据与瑕疵说明}。无法判断主体完整性时coreComplete=false，无法判断严重边缘问题时majorEdgeDefects=true。不要识别真人姓名。';
+export const maskCheckPrompt=()=> '图片1为原图，图片2为待验证的主体黑白蒙版，图片3为同坐标绿色覆盖叠加图。只分析原图实际可见的对象，不能生成图或调用工具。核对位置比例、面部及主要发团、躯干服装、手脚和实际可见的主要道具是否覆盖；背景、路人和灯具应排除。不因原图没有托盘或无法确认额外道具而判定缺失。放宽范围仅限少量孤立发梢、细发丝（包括脸颊与颈侧的零星细发）、小型头饰细环，以及遮挡边界上孤立、极小的衣边细缝。tiny-garment-edge仅指主要服装区域已完整覆盖时、指间或相似遮挡处少量可见衣边薄片的微小缺口；不能把漏掉手指、手掌、胸衣主体、躯干服装块或主要道具归入此类，不能把背景误选、成片缺口或长段轮廓缺失归入此类。只有全部缺陷确实局限于上述微小细节时，minorDetailGapsOnly才可为true。这些轻微缺口可以保留为瑕疵，但不能称作精确抠图。漏掉面部、主要发团、肢体、服装块、主要道具，或者整体错位、背景误选、大面积缺口或溢出，均不可放宽。完整性complete及边缘edgesAcceptable仍按严格标准报告；轻微瑕疵另报minorDetailGapsOnly、minorGapTypes和coreComplete、majorEdgeDefects，由程序决定容差。只返回JSON {aligned:boolean,complete:boolean,backgroundExcluded:boolean,edgesAcceptable:boolean,confidence:0..1,coreComplete:boolean,majorEdgeDefects:boolean,minorDetailGapsOnly:boolean,minorGapTypes:[仅可填hair-tip或thin-headpiece或tiny-garment-edge；其他缺陷填other],summary:中文具体证据与瑕疵说明}。无法判断主体完整性时coreComplete=false，无法判断严重边缘问题时majorEdgeDefects=true。不要识别真人姓名。';
 export function validateCloudMask(value){
  if(!value||!['aligned','complete','backgroundExcluded','edgesAcceptable'].every(k=>typeof value[k]==='boolean')||!Number.isFinite(value.confidence)||value.confidence<0||value.confidence>1||typeof value.summary!=='string')throw Error('云端蒙版检查没有返回完整依据。');
  const strict=['aligned','complete','backgroundExcluded','edgesAcceptable'].every(k=>value[k]);
  const types=value.minorGapTypes;
- const minorOnly=value.aligned&&value.backgroundExcluded&&value.coreComplete===true&&value.majorEdgeDefects===false&&value.minorDetailGapsOnly===true&&Array.isArray(types)&&types.length>0&&types.every(k=>['hair-tip','thin-headpiece'].includes(k));
+ const minorOnly=value.aligned&&value.backgroundExcluded&&value.coreComplete===true&&value.majorEdgeDefects===false&&value.minorDetailGapsOnly===true&&Array.isArray(types)&&types.length>0&&types.every(k=>['hair-tip','thin-headpiece','tiny-garment-edge'].includes(k));
  return {...Object.fromEntries(['aligned','complete','backgroundExcluded','edgesAcceptable'].map(k=>[k,value[k]])),confidence:value.confidence,summary:value.summary.slice(0,1800),version:MASK_CHECK_VERSION,coreComplete:value.coreComplete??null,majorEdgeDefects:value.majorEdgeDefects??null,minorDetailGapsOnly:value.minorDetailGapsOnly===true,minorGapTypes:Array.isArray(types)?types:[],toleranceApplied:!strict&&!!minorOnly&&value.confidence>=.85,pass:value.confidence>=.85&&value.coreComplete!==false&&value.majorEdgeDefects!==true&&(strict||minorOnly)};
 }
 const inputRequired=message=>Object.assign(Error(message),{code:'INPUT_REQUIRED'});
