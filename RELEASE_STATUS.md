@@ -1,6 +1,6 @@
 # 全部版本发布状态
 
-核查日期：2026-11-30。最新完整验证版：[v1.40.10](https://github.com/DOOM12138/houtu-studio/releases/tag/v1.40.10)。
+核查日期：2026-11-30。最新完整验证版：[v1.40.11](https://github.com/DOOM12138/houtu-studio/releases/tag/v1.40.11)。
 
 现有51条应用Release中，38条已公开、13条发布失败／中止；已公开版本中另标5条恢复交付、4条已知运行问题。另有6个历史源码标签和1条安卓构建依赖。具体原因和后续跟进规则见 [RELEASE_RECOVERY.md](RELEASE_RECOVERY.md)，机器可读目录见 [RELEASE_STATUS.json](RELEASE_STATUS.json)。
 
@@ -80,3 +80,5 @@
 - `android-runtime-v0.172.0-r1` 是安卓编译依赖，不是可安装应用。两个运行库归档均与SHA256SUMS一致；独立manifest.json的GitHub摘要也已验证，应用构建继续按runtime-lock固定归档哈希。
 
 本次14个有异常历史的Release已加醒目标题及说明，已公开安装附件保持原样。
+
+- **v1.40.11 · 发布成功**：五个附件与SHA-256清单一致，Windows原生安装、安卓模拟器检查及本机完整升级通过。483项回归与176项语法检查通过；SOL同图辅助复检六项通过，保留用户选定柔和体积、收腰及指定横褶减淡，瘦腿沿用此前结果。原片、登录、历史失败与5504×8256成片保持；不将面部方向选择记为整图用户接受。[运行记录](https://github.com/DOOM12138/houtu-studio/actions/runs/46352224293)
