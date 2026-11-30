@@ -599,16 +599,23 @@ function exportDialog(){
   settleCanvasInput();finishPendingEdit();
   const version=ui.previewId??p.cursor,snapshot=editsAt(p,version),label=p.nodes[version].label;
   const suffix=ui.previewId===null?'-成片':'-步骤'+String(version).padStart(2,'0');
+  const media=Promise.resolve().then(()=>mediaFor(p,snapshot));
   openDialog(ui.previewId===null?'导出当前成片':'导出历史快照',body=>{
     body.append(element('p',p.name),hint('原尺寸导出 · '+label));
-    const format=element('select');format.id='exportFormat';format.add(new Option('PNG · 保留透明度','image/png'));format.add(new Option('JPEG · 白色底','image/jpeg'));
+    const dimensions=hint('正在核对图片尺寸…');dimensions.id='exportDimensions';body.append(dimensions);
+    const format=element('select');format.id='exportFormat';format.add(new Option('PNG · 无损，保留透明度','image/png'));format.add(new Option('JPEG · 有损，白色底','image/jpeg'));
     const field=element('label','格式','panel-field');field.append(format);body.append(field);
+    const quality=element('select');quality.id='exportQuality';for(const [value,text]of [['100','100 · 最高画质'],['95','95 · 高画质'],['90','90 · 较小文件']])quality.add(new Option(text,value));
+    const qualityField=element('label','JPEG 画质','panel-field');qualityField.append(quality);body.append(qualityField);
+    const encodingNote=hint('');encodingNote.id='exportEncodingNote';body.append(encodingNote);
+    function updateFormat(){qualityField.hidden=format.value!=='image/jpeg';encodingNote.textContent=format.value==='image/jpeg'?'JPEG 会重新压缩，画质 100 仍为有损；文件大小与像素数量不同。':'PNG 无损压缩，保留当前画面的像素细节，文件通常较大。';}
+    format.onchange=updateFormat;updateFormat();
     const button=action('导出图片',async()=>{
-      if(ui.exporting)return;ui.exporting=true;button.disabled=true;
-      const mime=format.value;button.textContent='正在生成成片…';updateChrome();
+      if(ui.exporting)return;ui.exporting=true;button.disabled=true;format.disabled=quality.disabled=true;
+      const mime=format.value,encoderQuality=Number(quality.value)/100;button.textContent='正在生成成片…';updateChrome();
       try{
         const canvas=document.createElement('canvas');canvas.width=p.width;canvas.height=p.height;
-        const actual=await mediaFor(p,snapshot);canvas.width=actual.img.naturalWidth;canvas.height=actual.img.naturalHeight;const c=canvas.getContext('2d',{willReadFrequently:true});c.drawImage(actual.img,0,0);
+        const actual=await media;canvas.width=actual.img.naturalWidth;canvas.height=actual.img.naturalHeight;const c=canvas.getContext('2d',{willReadFrequently:true});c.drawImage(actual.img,0,0);
         if(hasPixelChanges(snapshot)){
           const raw=c.getImageData(0,0,canvas.width,canvas.height);
           const result=await askWorker({kind:'export',key:p.id,width:canvas.width,height:canvas.height,data:raw.data,edits:snapshot},[raw.data.buffer]);
@@ -616,13 +623,14 @@ function exportDialog(){
         }
         caption(c,snapshot.caption,0,0,canvas.width,canvas.height);
         if(mime==='image/jpeg'){c.globalCompositeOperation='destination-over';c.fillStyle='white';c.fillRect(0,0,canvas.width,canvas.height);}
-        const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('图片编码失败。')),mime,.94));
+        const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('图片编码失败。')),mime,mime==='image/jpeg'?encoderQuality:undefined));
         const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=p.name.replace(/\.[^.]+$/,'')+suffix+'.'+(mime==='image/jpeg'?'jpg':'png');
         document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-        if(button.isConnected)$('dialog').close();announce(window.houtuDesktopExports?'正在保存成片…':'成片已交给浏览器下载');
-      }catch(error){announce(error.message);}finally{ui.exporting=false;button.disabled=false;button.textContent='导出图片';updateChrome();}
+        if(button.isConnected)$('dialog').close();announce('已生成 '+canvas.width+'×'+canvas.height+' '+(mime==='image/jpeg'?'JPEG':'PNG')+' · '+(blob.size/1000000).toFixed(2)+' MB；'+(window.houtuDesktopExports?'正在保存…':'已交给浏览器下载。'));
+      }catch(error){announce(error.message);}finally{ui.exporting=false;button.disabled=false;format.disabled=quality.disabled=false;button.textContent='导出图片';updateChrome();}
     },'primary wide','doExport');
-    body.append(button);
+    button.disabled=true;body.append(button);
+    media.then(actual=>{if(!dimensions.isConnected)return;const width=actual.img.naturalWidth,height=actual.img.naturalHeight;dimensions.textContent=width+'×'+height+' · '+(width*height/10000).toLocaleString('zh-CN',{maximumFractionDigits:1})+' 万像素';button.disabled=false;}).catch(error=>{if(dimensions.isConnected)dimensions.textContent='无法读取导出图片：'+error.message;});
   });
 }
 $('export').onclick=exportDialog;
