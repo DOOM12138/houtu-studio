@@ -66,7 +66,12 @@ export class AiDeskRuns{
   if(!project.aiDesk||!photo)throw error('没有可打开的 AI 修图流程。',404);
   const workflow=await this.workflows.get(photo.workflowId);
   if(workflow.kind!=='pipeline'||workflow.projectId!==project.id)throw error('当前照片的流程归属不一致。',409);
-  validateDeskMode(project.aiDesk.mode,workflow.recipe);
+  let currentRecipe=workflow.recipe;
+  if(project.aiDesk.mode==='auto'&&currentRecipe?.stages?.[0]?.type==='agent'&&currentRecipe.stages[0].options.mode==='manual'){
+   const childId=workflow.agentChildren?.stage1?.childWorkflowId,child=childId?await this.workflows.get(childId):null;
+   if(child?.kind==='retouch-agent'&&child.parentPipelineId===workflow.id&&child.projectId===project.id&&child.photoId===photo.id&&child.config.mode==='auto')currentRecipe={...currentRecipe,stages:currentRecipe.stages.map((s,i)=>i===0?{...s,options:{...s.options,mode:'auto'}}:s)};
+  }
+  validateDeskMode(project.aiDesk.mode,currentRecipe);
   return {project,photo,workflow};
  }
  async view(id){

@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
 import sharp from 'sharp';
-import {deskRecipe} from '../backend/ai-desk-runs.mjs';
+import {deskRecipe,AiDeskRuns} from '../backend/ai-desk-runs.mjs';
 import {PRESETS} from '../public/catalog.js';
 import {moveOperation,listOperation,stageOptions} from '../public/desk-controls.js';
 import {deskFixture} from './helpers/desk-fixture.mjs';
+
+test('a staged manual branch reopened in auto mode uses the verified current child without rewriting history or accepting a mismatched owner',async()=>{const recipe=deskRecipe({mode:'auto',auto:{paint:true,paintStyle:'cos',paintLevel:8}});recipe.stages[0].options.mode='manual';const project={id:'p',aiDesk:{mode:'auto'},photos:[{id:'photo',workflowId:'parent'}]},parent={id:'parent',kind:'pipeline',projectId:'p',recipe,agentChildren:{stage1:{childWorkflowId:'child'}}},child={id:'child',kind:'retouch-agent',projectId:'p',photoId:'photo',parentPipelineId:'parent',config:{mode:'auto'}},service=new AiDeskRuns({studio:{get:async()=>project},workflows:{get:async id=>id==='parent'?parent:child},agents:{}});assert.equal((await service.record('p')).workflow.id,'parent');assert.equal(recipe.stages[0].options.mode,'manual');child.photoId='other';await assert.rejects(service.record('p'),/模式与保存的步骤配置不一致/);child.photoId='photo';child.config.mode='manual';await assert.rejects(service.record('p'),/模式与保存的步骤配置不一致/);});
 
 test('all existing operations remain selectable and the queue preserves order without modifying its input',()=>{
  const ids=PRESETS.map(t=>t.id),recipe=deskRecipe({mode:'semi',operations:ids});

@@ -29,7 +29,7 @@ test('Windows archive extraction rejects traversal and case aliases before creat
  if(process.platform!=='win32')return t.skip('Windows extractor');const root=await temp(t),ps=path.join(root,'make.ps1');
  await fs.writeFile(ps,`Add-Type -AssemblyName System.IO.Compression.FileSystem\n$cases=ConvertFrom-Json $env:HOUTU_ZIP_CASES\nforeach($case in $cases){$z=[IO.Compression.ZipFile]::Open($case.file,'Create');try{foreach($name in $case.names){$e=$z.CreateEntry($name);$w=New-Object IO.StreamWriter($e.Open());$w.Write('x');$w.Dispose()}}finally{$z.Dispose()}}`);
  const cases=[{file:path.join(root,'good.zip'),names:['厚涂小站/server.mjs']},{file:path.join(root,'escape.zip'),names:['厚涂小站/../escaped.txt']},{file:path.join(root,'alias.zip'),names:['厚涂小站/lib/A.js','厚涂小站/lib/a.js']}];
- assert.equal((await run(powershell(),['-NoProfile','-NonInteractive','-File',ps],{...process.env,HOUTU_ZIP_CASES:JSON.stringify(cases)})).code,0);
+ assert.equal((await run(powershell(),['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',ps],{...process.env,HOUTU_ZIP_CASES:JSON.stringify(cases)})).code,0);
  for(const [i,c]of cases.entries()){const dest=path.join(root,'extract-'+i),r=await run(powershell(),['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.resolve('scripts/extract-update.ps1'),'-Archive',c.file,'-Destination',dest],process.env);if(i===0){assert.equal(r.code,0,r.error);assert.equal(await fs.readFile(path.join(dest,'厚涂小站/server.mjs'),'utf8'),'x');}else{assert.notEqual(r.code,0);await assert.rejects(fs.stat(dest),{code:'ENOENT'});}}
 });
 
