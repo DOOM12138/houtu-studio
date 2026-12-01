@@ -6,7 +6,7 @@ import {normalizeModel} from '../public/model-options.js';
 import {isDeepSeekOfficialUrl} from '../public/connection-presets.js';
 
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
-const analysisProtocols=['responses','chat-completions'],imageProtocols=['responses','images-edits','none'];
+const analysisProtocols=['responses','chat-completions'],imageProtocols=['responses','images-edits','qwen-images','none'];
 const own=(value,key)=>Object.hasOwn(value,key);
 const object=value=>value&&typeof value==='object'&&!Array.isArray(value);
 export function connectionBaseUrl(value,{allowLoopback=false}={}){
@@ -29,6 +29,7 @@ function profileValue(input,previous,{allowLoopback=false}={}){
  let encodedKey;try{encodedKey=encodeURIComponent(apiKey);}catch{throw Error('请输入有效的 API Key。');}
  if(baseUrl.includes(apiKey)||baseUrl.includes(encodedKey))throw Error('中转站 API 地址不能包含 API Key，请将密钥只填写在 Key 栏。');
  const defaultModel=modelValue(own(input,'defaultModel')?input.defaultModel:previous?.defaultModel),imageModel=imageProtocol==='none'?null:modelValue(own(input,'imageModel')?input.imageModel:previous?.imageModel);
+ if(imageProtocol==='qwen-images'&&!['qwen-image-3.0','qwen-image-3.0-pro'].includes(imageModel))throw Error('Qwen 图像编辑请明确选择 qwen-image-3.0 或 qwen-image-3.0-pro；不自动更换模型。');
  const execution={baseUrl,analysisProtocol,imageProtocol,apiKey,defaultModel,imageModel};
  const same=previous&&Object.entries(execution).every(([key,value])=>previous[key]===value);
  return {id,bindingId:same?previous.bindingId:randomUUID(),name:name.trim(),...execution};

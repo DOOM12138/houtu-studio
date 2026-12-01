@@ -26,6 +26,18 @@ Flash 可用于照片分析、调色建议、修图规划及复核；官方 API 
 
 依据：[官方模型与兼容名](https://api-docs.deepseek.com/quick_start/pricing/)、[读图及限制](https://api-docs.deepseek.com/guides/vision/)、[JSON 输出](https://api-docs.deepseek.com/guides/json_mode/)。
 
+### Qwen 图像编辑（百炼）
+
+「快捷配置 → Qwen 图像编辑 · 百炼 Key」预填北京地址、`qwen3-vl-plus` 分析模型及 `qwen-image-3.0-pro` 绘图模型。可以明确改成 `qwen-image-3.0`。地址可替换为控制台提供的同区域业务空间地址；Key、模型与地址必须属于同一区域。保存并明确选用后，分析与绘图使用同一套连接，无需 ChatGPT 登录。
+
+Qwen 使用 JSON `images/generations`，并非 multipart `images/edits`。本站当前接入支持 base64 返回的 Image 3.0 两个模型，每次编辑返回一张图；请求与实际绘图模型分别记录，实际型号未返回时保持未知。普通 Qwen 文字／读图模型本身不返回成片。
+
+输入包含目标原图／裁片、上下文和参考图，按顺序全部发送，最多3张。每张最多10MB，边长不超过8000像素，长宽比不超过10:1。超限明确提示减少参考或准备输入副本，不静默丢图、不自动换型或重发。官方接口不接收像素蒙版，本站仍以原有裁片、保护蒙版和本地回贴控制范围；原尺寸导出沿用本站合成流程，并不表示云端返回了相机原生分辨率。
+
+「测试模型列表」只检查列表。接口和界面使用隔离服务回归，不等于真实百炼 Key、云端出图或厚涂效果已通过验收。
+
+依据：[Qwen 图像生成与编辑 API](https://help.aliyun.com/en/model-studio/qwen-image-generation-and-editing-api-reference)、[视觉分析接口](https://help.aliyun.com/en/model-studio/qwen-vl-compatible-with-openai)。
+
 ### 自定义接口
 
 - 分析协议可选 Responses 或 Chat Completions，输入图片按实际顺序完整发送。

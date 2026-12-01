@@ -99,7 +99,7 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
   const connections=new ConnectionStore(directory,{allowLoopback:allowLoopbackConnections});await connections.load();
   const officialBridge=trackedBridge(rawBridge,accounts);
   const bridge=new ConnectionRouter({official:officialBridge,store:connections});
-  const connectionView=()=>{const view=connections.view(),selected=view.connections.find(c=>c.id===view.selectedId);return selected?{id:selected.id,bindingId:selected.bindingId,name:selected.name,kind:'relay',baseUrl:selected.baseUrl,imageProtocol:selected.imageProtocol}:{id:'official',bindingId:accounts.current().account?.id||null,name:'官方 ChatGPT',kind:'official'};};
+  const connectionView=()=>{const view=connections.view(),selected=view.connections.find(c=>c.id===view.selectedId);return selected?{id:selected.id,bindingId:selected.bindingId,name:selected.name,kind:'relay',baseUrl:selected.baseUrl,imageProtocol:selected.imageProtocol,imageModel:selected.imageModel}:{id:'official',bindingId:accounts.current().account?.id||null,name:'官方 ChatGPT',kind:'official'};};
   const assertClientConnection=input=>{
     const expected=input?.connection;if(expected===undefined||expected===null)return;
     const current=connectionView();
@@ -235,7 +235,7 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
     if(job.runId!==runId)throw new Error('这次执行已过期。');
     const rawMime=({png:'image/png',jpeg:'image/jpeg',webp:'image/webp'})[(await sharp(bytes).metadata()).format];if(!rawMime)throw Error('图片服务未返回可保存的 PNG、JPEG 或 WebP。');
     const raw=await workflows.putAsset(job.workflowId,bytes,rawMime);if(job.runId!==runId)throw new Error('这次执行已过期。');job.rawAsset=raw.id;
-    await doneJobStep(job,{rawAsset:raw.id,generationRunId:runId,reportedImageEngine:typeof item.model==='string'?item.model:null,sentInputs:job.sentInputs||null,account:accountSnapshot(job.account),appVersion:APP_VERSION,promptVersion:job.promptVersion||PROMPT_VERSION,compiledPrompt:job.actualPrompt||paintingPrompt(job),model:job.model||null,resolvedModel:job.resolvedModel||null},[{id:raw.id,label:'AI返回的原始出图（合成前）',type:'image'}],'原始生成图已保存，后续合成无需再次生成',runId);
+    await doneJobStep(job,{rawAsset:raw.id,generationRunId:runId,requestedImageModel:job.requestedImageModel||null,resolvedImageModel:job.resolvedImageModel||null,reportedImageEngine:typeof item.model==='string'?item.model:null,sentInputs:job.sentInputs||null,account:accountSnapshot(job.account),appVersion:APP_VERSION,promptVersion:job.promptVersion||PROMPT_VERSION,compiledPrompt:job.actualPrompt||paintingPrompt(job),model:job.model||null,resolvedModel:job.resolvedModel||null},[{id:raw.id,label:'AI返回的原始出图（合成前）',type:'image'}],'原始生成图已保存，后续合成无需再次生成',runId);
     await composeOutput(job,bytes,runId);
   };
 
