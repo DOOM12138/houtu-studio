@@ -1,4 +1,5 @@
 import {readRequestBytes} from './lib/request-body.mjs';
+import {generationWatchdog,generationProgress,generationNetworkWarning} from './lib/generation-watchdog.mjs';
 import {contourBlendEnabled,contourEditMask,CONTOUR_BLEND_VERSION,preserveBodyMicrotexture,preserveStationaryBackdrop} from './lib/contour-blend.mjs';
 import {eyeToneFinish,applyEyeToneFinish} from './lib/eye-tone-finish.mjs';
 import {identityEdgeFinish} from './lib/identity-edge-finish.mjs';
@@ -148,7 +149,7 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
     if (!isRunning(job)||job.runId!==runId||job.finishingRun===runId) return;
     job.finishingRun=runId;if(status==='done'&&job.composition?.needsReview)message+=' 边缘颜色、取景比例或过窄区域需复核，请对照原图检查；原始出图已保留，可只重新合成。';
     const workflowId=job.workflowId,step=job.workflowStep,token=job.workflowToken;
-    clearTimeout(job.deadline);
+    job.generationWatchdog?.stop();clearTimeout(job.deadline);
     if(workflowId&&status!=='done'&&token)await workflows.fail(workflowId,step,token,message).catch(()=>{});
     if(job.runId!==runId)return;
     await persist({...job,status,message,workflowToken:job.workflowToken===token?null:job.workflowToken});
@@ -196,8 +197,8 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
     bridge.capture(job);
     job.onModelSelected=async()=>{await persist(job);};
     const runId=job.runId;job.status='generating';job.threadId=null;job.turnId=null;job.saving=null;job.message='正在连接 ChatGPT 图片服务…';await persist(job);
-    clearTimeout(job.deadline);job.deadline=setTimeout(()=>{bridge.cancel(job).catch(()=>{});finish(job,'error','等待已超过12分钟，可从生成步骤重试。',runId).catch(()=>{});},12*60*1000);
-    job.deadline.unref?.();
+    job.generationWatchdog?.stop();job.generationWatchdog=generationWatchdog(job,reason=>{if(job.runId!==runId||!isRunning(job))return;bridge.cancel(job).catch(()=>{});finish(job,'error',reason==='maximum'?'本次生成已达到30分钟等待上限，尚未保存出图。请核对已有请求；不会自动重新生成。':'本次生成连续12分钟没有新的处理进展，已停止等待。请核对网络与已有请求；不会自动重新生成。',runId).catch(()=>{});});
+
     const workflow=await workflows.get(job.workflowId),prepared=workflow.steps.find(n=>n.id==='prepare')?.output;
     if(!prepared?.sourceAsset||!prepared.inputAsset)throw new Error('编辑输入检查点缺失，请从裁片步骤继续。');
     const runDirectory=path.join(job.directory,'runs',runId);await mkdir(runDirectory,{recursive:true});
@@ -244,7 +245,9 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
     }
     const job = [...jobs.values()].find(j=>isRunning(j)&&j.threadId&&j.threadId===params.threadId);
     if (!job) return;
-    if (method === 'turn/started') job.turnId = params.turn.id;
+    if(generationProgress(method,params))job.generationWatchdog?.touch();
+    if(generationNetworkWarning(method,params)){job.message='生成连接中断，正在等待当前请求的服务回执；不会新建出图请求。';persist(job).catch(()=>{});}
+    if (method === 'turn/started') {job.turnId = params.turn.id;job.message='服务已连接，模型正在处理本次图片请求…';persist(job).catch(()=>{});}
     if(method==='item/completed'&&params.item?.type==='agentMessage'&&typeof params.item.text==='string')job.imageReply=params.item.text.slice(0,2000);
     if (method === 'item/started' && params.item?.type === 'imageGeneration') {
       job.message = `正在进行${PRESETS.find(p => p.id === job.operation)?.name || '人物精修'}，请稍候…`;
