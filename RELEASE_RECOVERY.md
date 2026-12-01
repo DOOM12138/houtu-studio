@@ -4,6 +4,8 @@ Draft 只表示草稿。GitHub 自动附带的 Source code ZIP／tar.gz 不含�
 
 ## 历史草稿
 
+- **1.40.13**：源码与标签已推送，独立前端未放行新增连接模块，导致选片页加载超时；[主分支检查](https://github.com/DOOM12138/houtu-studio/actions/runs/46680088789)与标签检查均失败。[安装包流水线](https://github.com/DOOM12138/houtu-studio/actions/runs/46680170400)已在正式包构建前中止，未形成安装包交付；原标签保留，修复及 DeepSeek 接入由1.40.14继续发布，不移动原标签。
+
 - **1.40.9**：Windows原生窗口导出HTTP请求失败，旧回执缺少内层异常，具体根因未证实；同时用户否定旧面部斑驳效果。候选与反例保留，导出请求期限及诊断改进、柔和体积与源纹理修复由[1.40.10](https://github.com/DOOM12138/houtu-studio/releases/tag/v1.40.10)完成交付。[失败记录](https://github.com/DOOM12138/houtu-studio/actions/runs/46276810942)。
 
 - **1.40.7**：实图完成后核对发现工作台仍读取照片最初流程，而非当前分支，进度与成片回显不一致。发布前主动停止，保留原标签及[中止记录](https://github.com/DOOM12138/houtu-studio/actions/runs/46232004182)，修复进入1.40.8；不把该候选记为安装交付完成。

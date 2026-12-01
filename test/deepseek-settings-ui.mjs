@@ -1,5 +1,6 @@
 // Official-domain transport is replaced by an isolated fixture. No live API calls.
 import assert from 'node:assert/strict';import fs from 'node:fs/promises';import path from 'node:path';
+import net from 'node:net';import {spawn} from 'node:child_process';
 import {chromium} from 'playwright-core';import {browserExecutable} from '../backend/platform-browser.mjs';
 import {RelayBridge} from '../lib/relay-bridge.mjs';import {deskFixture} from './helpers/desk-fixture.mjs';
 const f=await deskFixture();f.bridge.account=async()=>null;const calls=[],keys=['fixture-deepseek-ui-not-real-A','fixture-deepseek-ui-not-real-B'];
@@ -7,7 +8,7 @@ const providerFetch=async(url,init)=>{calls.push({url,init});assert.equal(url,'h
 f.app.bridge.relayFactory=p=>new RelayBridge(p,{fetchImpl:providerFetch});
 // The probe creates its own adapter: intercept it too, before any browser action.
 const originalFetch=globalThis.fetch;globalThis.fetch=(url,init)=>new URL(url).origin==='https://api.deepseek.com'?providerFetch(url,init):originalFetch(url,init);
-const out=path.resolve('tmp/deepseek-review');await fs.mkdir(out,{recursive:true});const browser=await chromium.launch({executablePath:await browserExecutable(),headless:true});
+const out=path.resolve('tmp/deepseek-review');await fs.mkdir(out,{recursive:true});const browser=await chromium.launch({executablePath:await browserExecutable(),headless:true});let proxy;
 try{
  const page=await browser.newPage({viewport:{width:320,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(15000);
  const ready=()=>page.waitForFunction(()=>document.querySelector('#connection-select')&&!document.querySelector('#connection-select').disabled);
@@ -23,5 +24,10 @@ try{
  await page.locator('#connection-key').fill(keys[1]);const second=page.waitForResponse(r=>r.url().endsWith('/api/connections/save')&&r.request().method()==='POST');await page.locator('#connection-save').click();const secondProfile=(await(await second).json()).connection;await ready();assert.notEqual(secondProfile.id,profile.id);const profiles=await f.ok('/api/connections');assert.equal(profiles.connections.length,2);assert.equal(profiles.selectedId,profile.id);
  for(const width of [320,1280]){await page.setViewportSize({width,height:1000});for(const theme of ['light','dark']){await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}await page.screenshot({path:path.join(out,'settings-'+width+'.png'),fullPage:true});}
  const dom=await page.content(),storage=await page.evaluate(()=>JSON.stringify({...localStorage}));for(const key of keys){assert.equal(dom.includes(key),false);assert.equal(storage.includes(key),false);assert.equal(JSON.stringify(profiles).includes(key),false);}assert.deepEqual(errors,[]);assert.equal(f.bridge.images.length,0);
- const receipt={pass:true,viewports:[320,1280],preset:true,independentKeys:true,officialLoginRequired:false,modelAliasRetained:true,capabilityHint:true,presetDoesNotReuseEditingKey:true,realApiCalls:0};await fs.writeFile(path.join(out,'ui-result.json'),JSON.stringify(receipt,null,2));console.log(JSON.stringify(receipt));
-}finally{globalThis.fetch=originalFetch;await browser.close();await f.close();}
+ const port=await new Promise(resolve=>{const server=net.createServer();server.listen(0,'127.0.0.1',()=>{const value=server.address().port;server.close(()=>resolve(value));});}),frontend='http://127.0.0.1:'+port;
+ proxy=spawn(process.execPath,['scripts/frontend.mjs'],{cwd:process.cwd(),env:{...process.env,FRONTEND_PORT:String(port),BACKEND_URL:f.origin},windowsHide:true,stdio:'ignore'});
+ let online=false;for(let i=0;i<100;i++){try{if((await fetch(frontend+'/settings/')).ok){online=true;break;}}catch{}await new Promise(r=>setTimeout(r,40));}assert.equal(online,true);
+ for(const asset of ['/connection-presets.js','/connection-settings.js','/model-picker.js'])assert.equal((await fetch(frontend+asset)).status,200,asset);
+ const split=await browser.newPage({viewport:{width:320,height:1000}});split.on('pageerror',e=>errors.push(e.message));await split.goto(frontend+'/settings/#accounts');await split.waitForFunction(()=>document.querySelector('#connection-preset')&&!document.querySelector('#connection-preset').disabled);await split.locator('#connection-preset').selectOption('deepseek');assert.equal(await split.locator('#connection-default-model').inputValue(),'deepseek-v4-flash');assert.match(await split.locator('#connection-image-hint').textContent(),/不直接出图/);assert.ok(await split.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await split.close();assert.deepEqual(errors,[]);
+ const receipt={pass:true,viewports:[320,1280],preset:true,independentKeys:true,officialLoginRequired:false,modelAliasRetained:true,capabilityHint:true,presetDoesNotReuseEditingKey:true,splitFrontend:true,realApiCalls:0};await fs.writeFile(path.join(out,'ui-result.json'),JSON.stringify(receipt,null,2));console.log(JSON.stringify(receipt));
+}finally{globalThis.fetch=originalFetch;if(proxy){const closed=new Promise(r=>proxy.once('exit',r));proxy.kill();await closed;}await browser.close();await f.close();}
