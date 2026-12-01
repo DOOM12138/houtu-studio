@@ -250,7 +250,9 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
     if (method === 'turn/started') {job.turnId = params.turn.id;job.message='服务已连接，模型正在处理本次图片请求…';persist(job).catch(()=>{});}
     if(method==='item/completed'&&params.item?.type==='agentMessage'&&typeof params.item.text==='string')job.imageReply=params.item.text.slice(0,2000);
     if (method === 'item/started' && params.item?.type === 'imageGeneration') {
-      job.message = `正在进行${PRESETS.find(p => p.id === job.operation)?.name || '人物精修'}，请稍候…`;
+      job.generationWatchdog?.imageStarted();
+      job.message = `绘图工具已启动，正在进行${PRESETS.find(p => p.id === job.operation)?.name || '人物精修'}；本次请求总等待上限30分钟，不会重复提交。`;
+      persist(job).catch(()=>{});
     }
     if (method === 'item/completed' && params.item?.type === 'imageGeneration' && !job.saving) {
       job.saving = storeOutput(job, params.item);

@@ -1,7 +1,7 @@
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
-import {mkdtemp,rm,readFile} from 'node:fs/promises';
+import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
 import sharp from 'sharp';
@@ -25,12 +25,13 @@ test('model catalog paginates, filters hidden and text-only entries, supports ol
  const models=await bridge.models();assert.deepEqual(models.map(x=>x.id),[A,B]);assert.equal(calls[1].params.cursor,'page-2');models[0].name='mutated';assert.equal((await bridge.models())[0].name,'A');assert.equal(calls.length,2);await bridge.models({refresh:true});assert.equal(calls.length,4);
  const cyclic=rpc().bridge;cyclic.request=async()=>({data:[],nextCursor:'same'});await assert.rejects(()=>cyclic.models(),/分页异常/);
 });
-test('selected model reaches thread and turn; actual model is persisted before a paid turn, and failures never fall back',async()=>{
- const {bridge,calls}=rpc();const job={directory:'isolated-test',model:B,onModelSelected:async actual=>{assert.equal(actual,B);calls.push({method:'persist-model'});}};
- await bridge.begin(job,'edit','source.png');const thread=calls.find(x=>x.method==='thread/start'),turn=calls.find(x=>x.method==='turn/start');assert.equal(thread.params.model,B);assert.equal(turn.params.model,B);assert.equal(job.resolvedModel,B);assert.ok(calls.findIndex(x=>x.method==='persist-model')<calls.findIndex(x=>x.method==='turn/start'));
- const pinned=rpc();await pinned.bridge.begin({directory:'test',model:null,resolvedModel:B},'retry','source.png');assert.equal(pinned.calls.find(x=>x.method==='thread/start').params.model,B);
- const unavailable=rpc();await assert.rejects(()=>unavailable.bridge.begin({model:'missing',directory:'test'},'edit','source.png'),/当前不可用/);assert.ok(!unavailable.calls.some(x=>x.method==='thread/start'));
- const mismatch=rpc();const old=mismatch.bridge.request;mismatch.bridge.request=async(method,params)=>method==='thread/start'?{thread:{id:'wrong'},model:A}:old(method,params);await assert.rejects(()=>mismatch.bridge.begin({model:B,directory:'test'},'edit','source.png'),/不同/);assert.ok(!mismatch.calls.some(x=>x.method==='turn/start'));
+test('selected model reaches thread and turn; actual model is persisted before a paid turn, and failures never fall back',async t=>{
+ const directory=await mkdtemp(path.join(tmpdir(),'houtu-model-files-'));t.after(()=>rm(directory,{recursive:true,force:true}));const source=path.join(directory,'source.png');await writeFile(source,png);const fixtureRpc=()=>{const r=rpc();r.bridge.home=directory;return r;};
+ const {bridge,calls}=fixtureRpc();const job={directory:'isolated-test',model:B,onModelSelected:async actual=>{assert.equal(actual,B);calls.push({method:'persist-model'});}};
+ await bridge.begin(job,'edit',source);const thread=calls.find(x=>x.method==='thread/start'),turn=calls.find(x=>x.method==='turn/start');assert.equal(thread.params.model,B);assert.equal(turn.params.model,B);assert.equal(job.resolvedModel,B);assert.ok(calls.findIndex(x=>x.method==='persist-model')<calls.findIndex(x=>x.method==='turn/start'));
+ const pinned=fixtureRpc();await pinned.bridge.begin({directory:'test',model:null,resolvedModel:B},'retry',source);assert.equal(pinned.calls.find(x=>x.method==='thread/start').params.model,B);
+ const unavailable=fixtureRpc();await assert.rejects(()=>unavailable.bridge.begin({model:'missing',directory:'test'},'edit',source),/当前不可用/);assert.ok(!unavailable.calls.some(x=>x.method==='thread/start'));
+ const mismatch=fixtureRpc();const old=mismatch.bridge.request;mismatch.bridge.request=async(method,params)=>method==='thread/start'?{thread:{id:'wrong'},model:A}:old(method,params);await assert.rejects(()=>mismatch.bridge.begin({model:B,directory:'test'},'edit',source),/不同/);assert.ok(!mismatch.calls.some(x=>x.method==='turn/start'));
  for(const model of ['bad model','<script>',{},'x'.repeat(129)])assert.throws(()=>normalizeEditOptions({model}),/模型标识/);
  assert.equal(templateValue({name:'Model B',text:'保留身份。',options:{model:B}}).options.model,B);assert.equal(normalizeEditOptions({}).model,null);
 });
