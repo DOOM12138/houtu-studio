@@ -92,6 +92,8 @@ button{white-space:nowrap}
 .tool-browser-status{margin:0;color:var(--sub)}
 #unified-face{min-height:0;min-width:0;overflow:auto;padding:14px 16px;overscroll-behavior:contain}
 .face-paint-panel{display:grid;gap:10px;min-width:0}
+.face-paint-modes{display:grid;gap:6px;min-width:0}
+.face-paint-modes button{border:1px solid var(--line);text-align:left}
 .face-paint-panel .panel-field{display:grid;gap:7px;min-width:0}
 .face-paint-panel select,.face-paint-panel button{width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
 .face-paint-panel select{min-height:38px;border:1px solid var(--line);border-radius:7px;background:var(--panel);padding:4px 8px}

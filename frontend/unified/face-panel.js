@@ -2,7 +2,7 @@ import {FACE_RETOUCH_LEVEL_VERSION} from '/face-retouch-levels.js';
 // The quick panel uses the existing durable single-face workflow and compose path.
 export function createFacePanel(host) {
  const {mount,api}=host;
- const modes={anime:'脸部厚涂',cos:'质感厚涂',natural:'不厚涂'};
+ const modes={cos:'质感厚涂',anime:'二次元厚涂',natural:'非厚涂精修'};
  let mode='cos',level=8,blend=0,rect=null,selectionIdentity=null,record=null,photoId=null;
  let locked=false,applying=false,polling=false,timer=null,message='',error=false;
  let controls={},loaded=false;
@@ -41,13 +41,15 @@ export function createFacePanel(host) {
  function range(id,value){const input=node('input');input.type='range';input.id=id;input.value=value;input.style.width='100%';input.style.minWidth='0';return input;}
  function render(){
   const root=node('section',undefined,'face-paint-panel');root.setAttribute('aria-label','脸部厚涂');
-  const select=node('select');select.id='face-paint-mode';for(const [id,label]of Object.entries(modes))select.add(new Option(label,id));select.value=mode;
+  const select=node('select');select.id='face-paint-mode';select.hidden=true;for(const [id,label]of Object.entries(modes))select.add(new Option(label,id));select.value=mode;
   select.onchange=()=>{mode=select.value;sync();};
+  const choices=node('div',undefined,'face-paint-modes');choices.setAttribute('role','radiogroup');choices.setAttribute('aria-label','处理方式');
+  const modeButtons=Object.entries(modes).map(([id,label])=>{const b=button('face-paint-mode-'+id,label,()=>{mode=id;sync();});b.setAttribute('role','radio');choices.append(b);return [id,b];});
   const strength=range('face-paint-level',level);strength.min=1;strength.max=10;strength.step=1;
   const levelLabel=node('span');const levelField=field('',strength);levelField.prepend(levelLabel);
   strength.oninput=()=>{level=Number(strength.value);sync();};
   const hint=node('p','','hint');
-  const choose=button('face-paint-select','在画布上框选脸部',()=>{if(locked||host.state().preview)return;host.selectRectangle();tell('拖动框住脸部，范围至少为原图 64 × 64 像素。');});
+  const choose=button('face-paint-select','矩形框选脸部',()=>{if(locked||host.state().preview)return;host.selectRectangle();tell('在照片上按住拖动矩形，框住脸部；松开即可确认。');});choose.className='outline wide';
   const selected=node('p','','hint');
   const generate=button('face-paint-generate','开始脸部厚涂',()=>void generateImage());generate.className='primary wide';
   const status=node('p','','hint');status.id='face-paint-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
@@ -58,21 +60,22 @@ export function createFacePanel(host) {
   const blendLabel=node('span');const blendField=field('',fusion);blendField.prepend(blendLabel);
   fusion.oninput=()=>{blend=Number(fusion.value);sync();};
   const compose=button('face-paint-compose','溶图并应用',()=>void recompose());compose.className='outline wide';
-  root.append(field('处理方式',select),hint,levelField,choose,selected,generate,status,recover,links,divider,blendTitle,blendField,node('p','0% 使用本次效果；100% 保留原图。溶图只使用已保存的出图。','hint'),compose);
+  root.append(choose,selected,node('h3','处理方式'),choices,select,hint,levelField,generate,status,recover,links,divider,blendTitle,blendField,node('p','0% 使用本次效果；100% 保留原图。溶图只使用已保存的出图。','hint'),compose);
   const model=host.modelElement?.();if(model)root.append(model);
-  mount.replaceChildren(root);controls={select,strength,levelLabel,hint,choose,selected,generate,status,recover,links,fusion,blendLabel,compose};sync();
+  mount.replaceChildren(root);controls={select,modeButtons,strength,levelLabel,hint,choose,selected,generate,status,recover,links,fusion,blendLabel,compose};sync();
  }
  function sync(){
   if(!controls.generate)return;
   const s=host.state(),working=locked||!!record?.active||unresolved(record);
   controls.select.disabled=controls.strength.disabled=working;
+  for(const [id,b]of controls.modeButtons){b.disabled=working;b.setAttribute('aria-checked',String(mode===id));b.setAttribute('aria-pressed',String(mode===id));}
   controls.select.value=mode;controls.strength.value=level;
   controls.levelLabel.textContent=(mode==='natural'?'自然精修程度':'厚涂程度')+' '+level+' / 10';
   controls.hint.textContent=mode==='natural'?'自然精修：保留原画风和实际纹理，不增加厚涂。':'只处理框选脸部，保留人物身份与原有结构。';
   controls.selected.textContent=rect?'脸部范围已设置':'请先框选脸部；选区外保留原图。';
   controls.choose.disabled=working||!s.hasPhoto||!!s.preview;
   controls.generate.disabled=working||s.busy||s.selecting||!s.hasPhoto||!authorized(s)||s.validModel===false||!!s.preview||!validRectangle(rect,s);
-  controls.generate.textContent=working?'正在处理…':mode==='natural'?'开始自然精修':'开始'+modes[mode];
+  controls.generate.textContent=working?'正在处理…':'开始'+modes[mode];
   controls.status.textContent=message||(!s.hasPhoto?'先导入照片。':!authorized(s)?'生成前请先连接可用账号。':s.validModel===false?'请在模型设置中重新选择可用模型。':'');
   controls.status.dataset.error=String(error);
   controls.recover.hidden=!record;controls.recover.disabled=locked||polling;

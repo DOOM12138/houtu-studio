@@ -29,7 +29,7 @@ async function png(width,height,seed){const pixels=Buffer.alloc(width*height*4);
  }return sharp(pixels,{raw:{width,height,channels:4}}).png().toBuffer();}
 async function upload(width,height,name,seed){await page.locator('#file').setInputFiles({name,mimeType:'image/png',buffer:await png(width,height,seed)});
  await page.waitForFunction(name=>document.querySelector('#docName').textContent===name&&!document.querySelector('#export').disabled,name);
- await page.locator('[data-section=paint]').click();await page.locator('#face-paint-mode').waitFor();return photoId();}
+ await page.locator('[data-section=paint]').click();await page.locator('#face-paint-mode-cos').waitFor();return photoId();}
 async function selectModel(){const model=page.locator('#unified-face select').filter({has:page.locator('option[value="test-model"]')});
  await page.locator('#unified-face details').evaluate(el=>{el.open=true;});
  await until(async()=>await model.count()===1&&await model.isEnabled(),'model list');await model.selectOption('test-model');}
@@ -65,7 +65,8 @@ try{
  await page.evaluate(()=>{window.faceTestCanvas=document.querySelector('#stage');});
  for(const [index,width,height,mode]of [[0,400,320,'anime'],[1,320,440,'cos']]){
   const id=await upload(width,height,'synthetic-face-'+index+'.png',37+index*61);
-  assert.deepEqual(await page.locator('#face-paint-mode option').allTextContents(),['脸部厚涂','质感厚涂','不厚涂']);
+  assert.deepEqual(await page.getByRole('radiogroup',{name:'处理方式'}).getByRole('radio').allTextContents(),['质感厚涂','二次元厚涂','非厚涂精修']);
+  assert.equal(await page.getByRole('button',{name:'矩形框选脸部',exact:true}).isVisible(),true);
   await selectModel();assert.equal(await page.locator('#face-paint-generate').isDisabled(),true,'selection is required');
   const originalDraft=await draft(id);await rectangle(width,height,{small:true});
   assert.equal(await page.locator('#face-paint-generate').isDisabled(),true,'sub-64px region is blocked');
@@ -77,7 +78,8 @@ try{
   await until(()=>page.locator('#face-paint-generate').isEnabled(),'valid region after invalid reselect');
   assert.equal((await draft(id)).cursor,originalDraft.cursor,'face selection must not commit a color mask');
   assert.deepEqual((await draft(id)).nodes,originalDraft.nodes,'face selection leaves existing edit nodes intact');
-  await page.locator('#face-paint-mode').selectOption(mode);
+  await page.locator('#face-paint-mode-'+mode).click();
+  assert.equal(await page.locator('#face-paint-mode-'+mode).getAttribute('aria-checked'),'true');
   f.bridge.pauseRender=new Promise(r=>{release=r;});const before=f.bridge.images.length;
   await page.locator('#face-paint-generate').evaluate(button=>{button.click();button.click();});
   await until(()=>f.bridge.images.length===before+1,'one fake generation started');
@@ -121,7 +123,7 @@ try{
  }
  // An unresolved submission receipt must be recovered by reading its saved task.
  const id=await upload(400,320,'synthetic-unknown-receipt.png',115);await selectModel();await page.locator('#fit').click();await rectangle(400,320);
- await page.locator('#face-paint-mode').selectOption('natural');let intercepted=0;
+ await page.locator('#face-paint-mode-natural').click();let intercepted=0;
  await page.route('**/api/studio/ai-runs/*/next',async route=>{intercepted++;await route.fetch();await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic lost receipt after submission'})});});
  const before=f.bridge.images.length;await page.locator('#face-paint-generate').click();
  await until(async()=>{const r=await record();return r?.completed&&r.applied;},'unknown receipt recovered');
