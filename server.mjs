@@ -45,10 +45,10 @@ import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { stat, unlink } from 'node:fs/promises';
-import { CodexBridge } from './lib/codex.mjs';
+import { CodexBridge,officialImageCapability } from './lib/codex.mjs';
 import { DEFAULT_PROMPT, paintingPrompt, decodeImage, normalizeEditOptions } from './lib/painting.mjs';
 import {imageGenerationInput} from './lib/image-generation-input.mjs';
-import {recordGenerationFailure,generationFailureMessage} from './lib/generation-failure.mjs';
+import {recordGenerationFailure,generationFailureMessage,imageToolUnavailable} from './lib/generation-failure.mjs';
 import { prepareEditImage, finishEditImage, applyProtectionMask, orientedDimensions } from './lib/images.mjs';
 import {TargetVision,applyTargetRetention,normalizedTargetMask,TARGET_POLICY_VERSION} from './backend/target-vision.mjs';
 import {TARGET_POLICIES,matchRepairBoundary,targetBlendOptions} from './public/target-policy.js';
@@ -99,7 +99,7 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
   const connections=new ConnectionStore(directory,{allowLoopback:allowLoopbackConnections});await connections.load();
   const officialBridge=trackedBridge(rawBridge,accounts);
   const bridge=new ConnectionRouter({official:officialBridge,store:connections});
-  const connectionView=()=>{const view=connections.view(),selected=view.connections.find(c=>c.id===view.selectedId);return selected?{id:selected.id,bindingId:selected.bindingId,name:selected.name,kind:'relay'}:{id:'official',bindingId:accounts.current().account?.id||null,name:'官方 ChatGPT',kind:'official'};};
+  const connectionView=()=>{const view=connections.view(),selected=view.connections.find(c=>c.id===view.selectedId);return selected?{id:selected.id,bindingId:selected.bindingId,name:selected.name,kind:'relay',baseUrl:selected.baseUrl,imageProtocol:selected.imageProtocol}:{id:'official',bindingId:accounts.current().account?.id||null,name:'官方 ChatGPT',kind:'official'};};
   const assertClientConnection=input=>{
     const expected=input?.connection;if(expected===undefined||expected===null)return;
     const current=connectionView();
@@ -266,6 +266,7 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
           if (params.turn.status === 'interrupted') await finish(job, 'cancelled', '已停止生成。',runId);
           else if (params.turn.status === 'failed') await finish(job, 'error', friendlyError(params.turn.error?.message),runId);
           else if (job.output) await finish(job, 'done', job.region ? '局部精修完成，选区外已保留原图。' : '人物精修完成，可以对比、下载或继续精修。',runId);
+          else if(imageToolUnavailable(job.imageReply)){const failure=await recordGenerationFailure(workflows,job,{status:'failed',failure:{type:'toolUnavailable',code:'image_tool_unavailable',message:job.imageReply}});if(failure)await finish(job,'error',generationFailureMessage(failure),runId);}
           else await finish(job, 'error', '这次没有生成图片。'+(job.imageReply?'模型回复：'+job.imageReply:'请检查本机绘图执行组件及账号的图片能力。'),runId);
         } catch (error) { await finish(job, 'error', friendlyError(error.message),runId); }
       })().catch(() => {});
@@ -289,7 +290,6 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
   const startRetouch=async(input,{requestKey=null,pipelineParentId=null,expectedAccount=null,managed=false,isCancelled=null}={})=>{
     if(requestKey){if(!/^[a-f0-9]{64}$/.test(requestKey))throw Error('流程请求标识无效。');const existing=findRequest(requestKey);if(existing)return publicJob(existing);}
     if(isCancelled?.())throw Object.assign(Error('Agent已取消，未创建新的图片请求。'),{status:409});
-    const imageRuntime=bridge.imageRuntimeStatus?.();if(imageRuntime?.ready===false)throw Object.assign(Error(imageRuntime.message),{status:409});
     if(active||activePackage||critiqueActive||managed&&(!studio?.active||managedJobs.size>=2)||!managed&&(managedJobs.size||studio?.active||studio?.archiving))throw Object.assign(Error('工作台已有任务，请先暂停或等待完成。'),{status:409});
     const reservation=Symbol('managed-image');if(managed)managedJobs.add(reservation);else active='reserved';let job;try{
           const options = normalizeEditOptions(input),tool=PRESETS.find(p=>p.id===options.operation),references=referenceInputs(input.references);if(tool.output==='outpaint'&&input.protectionMask)throw Error('扩图使用原图全区域保护，不需要额外人物蒙版。');if(tool.referenceRole&&references.some(r=>!['any','style','result-guide',tool.referenceRole].includes(r.role)))throw Error('参考图角色与当前功能不一致，请重新选择。');if(tool.referenceRole&&!references.some(r=>r.role==='any'||r.role===tool.referenceRole))throw Error('此功能需要参考图，请先添加1–5张功能参考图。');if(tool.needsTarget&&!options.selection&&!options.task.target.trim())throw Error('请指定要转换的部位，或先框选编辑区域。');
@@ -299,7 +299,8 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
           if (options.parentId && !jobs.has(options.parentId)) throw new Error('上一版作品不存在，请重新打开作品。');
           const prompt = paintingPrompt(options);
           const resolved=await resolvePicture(input,{jobs,workflows}),image={bytes:resolved.bytes};if(options.operation==='detail-upscale'){const m=await orientedDimensions(image.bytes);if(options.task.longEdge**2*Math.min(m.width,m.height)/Math.max(m.width,m.height)>40000000)throw Error('此比例放大后超过4000万像素，请选择较小输出尺寸。');}if(resolved.parentJobId)options.parentId=resolved.parentJobId;
-          if (!await bridge.account()) throw Object.assign(Error('请先使用 ChatGPT 账号登录。'),{status:401});
+          const account=await bridge.account();if (!account) throw Object.assign(Error('请先使用 ChatGPT 账号登录。'),{status:401});
+          const capability=connectionView().kind==='official'?officialImageCapability(account):null,imageRuntime=capability?.ready===false?capability:bridge.imageRuntimeStatus?.();if(imageRuntime?.ready===false)throw Object.assign(Error(imageRuntime.message),{status:409,code:imageRuntime.reasonCode});
           if(isCancelled?.())throw Object.assign(Error('Agent已取消，未创建新的图片请求。'),{status:409});
           assertClientConnection(input);const owner={account:expectedAccount};bridge.capture(owner);
           const id = randomUUID();
@@ -627,7 +628,8 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
       if (route === '/api/state' && req.method === 'GET') {
         let account = null, serviceError = '';
         try { account = await bridge.account(); } catch { serviceError = clientPlatform==='android'?'手机内置AI客户端尚未就绪，请重新打开应用或在更多中复制诊断；本地调色与超分仍可使用。':'本机图片客户端未就绪，请重启网站，或在项目文件夹运行 npm install。'; }
-        return json(res, 200, { csrf, account, connection:connectionView(), officialAccount:accounts.current().account, serviceError, imageRuntime:bridge.imageRuntimeStatus?.()||null, loginError, loginPending: Boolean(login), defaultPrompt: DEFAULT_PROMPT,
+        const capability=connectionView().kind==='official'?officialImageCapability(account):null;
+        return json(res, 200, { csrf, account, connection:connectionView(), officialAccount:accounts.current().account, serviceError, imageRuntime:capability?.ready===false?capability:bridge.imageRuntimeStatus?.()||null, loginError, loginPending: Boolean(login), defaultPrompt: DEFAULT_PROMPT,
           activeAnalysis:critiqueActive||active==='portrait-audit',activeJob: jobs.has(active) ? publicJob(jobs.get(active)) : null, package: packageView(packages.get(latestPackage)) });
       }
       if (route === '/api/templates' && req.method === 'GET') return json(res, 200, { schemaVersion: 1, templates: templates.list() });
@@ -748,6 +750,7 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
         const files = { '/ai-desk.js':'ai-desk.js','/ai-desk.css':'ai-desk.css','/desk-controls.js':'desk-controls.js','/scene-guide.js':'scene-guide.js','/manual-frequency.js':'manual-frequency.js','/manual-neutral.js':'manual-neutral.js','/outpaint-layout.js':'outpaint-layout.js','/outpaint-controls.js':'outpaint-controls.js','/outpaint.css':'outpaint.css', '/retouch-agent-options.js':'retouch-agent-options.js','/retouch-agent-knowledge.js':'retouch-agent-knowledge.js','/workflow-pictures.js':'workflow-pictures.js','/studio-photos.js':'studio-photos.js','/studio-planning.js':'studio-planning.js','/editor-history.js':'editor-history.js','/editor-history.css':'editor-history.css','/upload-limits.js':'upload-limits.js','/portrait':'portrait.html','/portrait/':'portrait.html','/ai':'index.html','/ai/':'index.html','/image-import.js':'image-import.js','/image-formats.js':'image-formats.js','/workspace.js':'workspace.js','/workspace-continuation.js':'workspace-continuation.js','/capabilities.js':'capabilities.js','/workspace.css':'workspace.css','/workflow-sections.js':'workflow-sections.js','/manual-portrait.js':'manual-portrait.js','/manual-portrait-worker.js':'manual-portrait-worker.js','/manual-portrait-engine.js':'manual-portrait-engine.js','/manual-portrait.css':'manual-portrait.css', '/workbench-embedded.css':'workbench-embedded.css','/workbench-embedded.js':'workbench-embedded.js','/local-exports.js':'local-exports.js','/desktop-downloads.js':'desktop-downloads.js','/android-shell.js':'android-shell.js','/android-shell.css':'android-shell.css','/superres-options.js':'superres-options.js', '/superres.css':'superres.css', '/editor-layout.css':'editor-layout.css', '/image-viewer.js':'image-viewer.js','/view-geometry.js':'view-geometry.js','/image-viewer.css':'image-viewer.css', '/update-notice.js':'update-notice.js','/update-notice.css':'update-notice.css', '/paint-profile.js':'paint-profile.js','/feature-expansion.js':'feature-expansion.js','/prompt-contract.js':'prompt-contract.js','/feature-ui.js':'feature-ui.js','/target-policy.js':'target-policy.js','/target-masks.js':'target-masks.js','/vision-target.html':'vision-target.html', '/': 'index.html', '/app.js': 'app.js', '/catalog.js': 'catalog.js', '/style.css': 'style.css', '/favicon.svg': 'favicon.svg','/portrait-options.js':'portrait-options.js','/portrait-ui.js':'portrait-ui.js','/model-picker.js':'model-picker.js','/model-options.js':'model-options.js','/scene-options.js':'scene-options.js','/belly-options.js':'belly-options.js','/scene-ui.js':'scene-ui.js','/subject-mask.js':'subject-mask.js' };
         files['/face-retouch-levels.js']='face-retouch-levels.js';
         files['/connection-settings.js']='connection-settings.js';
+        files['/connection-presets.js']='connection-presets.js';
         if (!Object.hasOwn(files, route) || req.method !== 'GET') return json(res, 404, { error: '页面不存在。' });
         file = path.join(ROOT, 'public', files[route]);
       }

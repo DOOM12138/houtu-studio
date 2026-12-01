@@ -3,9 +3,10 @@ import {mkdir,readFile,writeFile,chmod,unlink} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {replaceFile} from '../lib/files.mjs';
 import {normalizeModel} from '../public/model-options.js';
+import {isDeepSeekOfficialUrl} from '../public/connection-presets.js';
 
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
-const analysisProtocols=['responses','chat-completions'],imageProtocols=['responses','images-edits'];
+const analysisProtocols=['responses','chat-completions'],imageProtocols=['responses','images-edits','none'];
 const own=(value,key)=>Object.hasOwn(value,key);
 const object=value=>value&&typeof value==='object'&&!Array.isArray(value);
 export function connectionBaseUrl(value,{allowLoopback=false}={}){
@@ -21,13 +22,13 @@ function profileValue(input,previous,{allowLoopback=false}={}){
  const id=input.id??previous?.id??randomUUID();if(!UUID.test(id))throw Error('连接编号无效。');
  const name=input.name??previous?.name;if(typeof name!=='string'||!name.trim()||name.trim().length>80||/[\x00-\x1f\x7f]/.test(name))throw Error('连接名称需要 1–80 个字。');
  const baseUrl=connectionBaseUrl(input.baseUrl??previous?.baseUrl,{allowLoopback});
- const analysisProtocol=input.analysisProtocol??previous?.analysisProtocol??'responses',imageProtocol=input.imageProtocol??previous?.imageProtocol??'responses';
+ const deepseek=isDeepSeekOfficialUrl(baseUrl),analysisProtocol=input.analysisProtocol??previous?.analysisProtocol??(deepseek?'chat-completions':'responses'),imageProtocol=input.imageProtocol??previous?.imageProtocol??(deepseek?'none':'responses');
  if(!analysisProtocols.includes(analysisProtocol)||!imageProtocols.includes(imageProtocol))throw Error('连接协议无效。');
  const apiKey=own(input,'apiKey')&&input.apiKey!==''?keyValue(input.apiKey):previous?.apiKey;
  if(!apiKey)throw Error('新连接需要 API Key。');
  let encodedKey;try{encodedKey=encodeURIComponent(apiKey);}catch{throw Error('请输入有效的 API Key。');}
  if(baseUrl.includes(apiKey)||baseUrl.includes(encodedKey))throw Error('中转站 API 地址不能包含 API Key，请将密钥只填写在 Key 栏。');
- const defaultModel=modelValue(own(input,'defaultModel')?input.defaultModel:previous?.defaultModel),imageModel=modelValue(own(input,'imageModel')?input.imageModel:previous?.imageModel);
+ const defaultModel=modelValue(own(input,'defaultModel')?input.defaultModel:previous?.defaultModel),imageModel=imageProtocol==='none'?null:modelValue(own(input,'imageModel')?input.imageModel:previous?.imageModel);
  const execution={baseUrl,analysisProtocol,imageProtocol,apiKey,defaultModel,imageModel};
  const same=previous&&Object.entries(execution).every(([key,value])=>previous[key]===value);
  return {id,bindingId:same?previous.bindingId:randomUUID(),name:name.trim(),...execution};

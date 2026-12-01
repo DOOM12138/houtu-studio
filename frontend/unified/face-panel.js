@@ -74,9 +74,9 @@ export function createFacePanel(host) {
   controls.hint.textContent=mode==='natural'?'自然精修：保留原画风和实际纹理，不增加厚涂。':'只处理框选脸部，保留人物身份与原有结构。';
   controls.selected.textContent=rect?'脸部范围已设置':'请先框选脸部；选区外保留原图。';
   controls.choose.disabled=working||!s.hasPhoto||!!s.preview;
-  controls.generate.disabled=working||s.busy||s.selecting||!s.hasPhoto||!authorized(s)||s.validModel===false||!!s.preview||!validRectangle(rect,s);
+  controls.generate.disabled=working||s.busy||s.imageRuntimeReady===false||s.selecting||!s.hasPhoto||!authorized(s)||s.validModel===false||!!s.preview||!validRectangle(rect,s);
   controls.generate.textContent=working?'正在处理…':'开始'+modes[mode];
-  controls.status.textContent=message||(!s.hasPhoto?'先导入照片。':!authorized(s)?'生成前请先连接可用账号。':s.validModel===false?'请在模型设置中重新选择可用模型。':'');
+  controls.status.textContent=s.imageRuntimeMessage||message||(!s.hasPhoto?'先导入照片。':!authorized(s)?'生成前请先连接可用账号。':s.validModel===false?'请在模型设置中重新选择可用模型。':'');
   controls.status.dataset.error=String(error);
   controls.recover.hidden=!record;controls.recover.disabled=locked||polling;
   controls.fusion.disabled=locked;controls.fusion.value=blend;controls.blendLabel.textContent='原图融合 '+blend+'%';

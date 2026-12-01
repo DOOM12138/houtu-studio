@@ -1,5 +1,6 @@
 ﻿import {normalizeModel} from './model-options.js';
 
+import {isDeepSeekOfficialUrl} from './connection-presets.js';
 // Separate selection keys keep planning and rendering model choices independent.
 export function createModelPicker({mount,onChange=()=>{},storageKey='houtu-selected-model',labelText='AI 主模型',noteText='用于读图分析与发起修图；内置绘图引擎由 ChatGPT 服务提供。'}){
   const key=storageKey;let selected=null,models=[],loading=false,disabled=false,signedIn=false,generation=0,connection=null,scope=null;
@@ -20,7 +21,7 @@ export function createModelPicker({mount,onChange=()=>{},storageKey='houtu-selec
     }
     connection={id:value.id,bindingId:value.bindingId||null,name:String(value.name||'未命名连接'),kind:value.kind};
     source.replaceChildren(document.createTextNode('当前整套连接：'+connection.name+' · '));const link=document.createElement('a');link.href='/settings/#accounts';link.textContent='管理连接';source.append(link);source.hidden=false;
-    note.textContent=connection.kind==='relay'?'本轮分析与出图使用所选中转连接；没有选择主模型时，仅使用该连接明确配置的默认模型。绘图能力需由该站实际支持。':noteText;
+    note.textContent=connection.kind==='relay'&&(value.imageProtocol==='none'||isDeepSeekOfficialUrl(value.baseUrl))?'本连接用于读图分析与规划，不提供图片生成。默认模型按此连接的配置提交；服务实际返回的型号单独记录。':connection.kind==='relay'?'本轮分析与出图使用所选中转连接；没有选择主模型时，仅使用该连接明确配置的默认模型。绘图能力需由该站实际支持。':noteText;
   }
   function render(){
     select.replaceChildren(new Option(connection?.kind==='relay'?(models.some(model=>model.isDefault)?'使用连接已配置的默认模型':'请明确选择模型（未配置默认）'):'跟随客户端默认',''));

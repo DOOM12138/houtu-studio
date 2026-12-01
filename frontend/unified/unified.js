@@ -18,7 +18,7 @@ try{
 }catch{}
 const $ = id => document.getElementById(id);
 const compactView=matchMedia('(max-width:700px)');
-let desk=null,facePanel=null,csrf='',signedIn=false,imageRuntimeReady=true,boundBase='',rootMedia=null,loginStateEpoch=0;
+let desk=null,facePanel=null,csrf='',signedIn=false,imageRuntimeReady=true,imageRuntimeMessage='',boundBase='',rootMedia=null,loginStateEpoch=0;
 const isAndroid=Boolean(window.HoutuAndroid)||/Android/i.test(navigator.userAgent);
 const photos = [];
 const media = new Map();
@@ -1206,7 +1206,7 @@ async function readSource(file){
 }
 async function loginState(){
  const token=++loginStateEpoch;
- try{const v=await api('/api/state');if(token!==loginStateEpoch)return;signedIn=!!v.account;imageRuntimeReady=v.imageRuntime?.ready!==false;}catch{if(token!==loginStateEpoch)return;signedIn=false;}
+ try{const v=await api('/api/state');if(token!==loginStateEpoch)return;signedIn=!!v.account;imageRuntimeReady=v.imageRuntime?.ready!==false;imageRuntimeMessage=imageRuntimeReady?'':v.imageRuntime?.message||'当前连接未开放图片生成。';}catch{if(token!==loginStateEpoch)return;signedIn=false;imageRuntimeMessage='';}
  desk?.sync();facePanel?.sync();
 }
 const refreshConnectionState=()=>{signedIn=false;desk?.sync();facePanel?.sync();void loginState();};
@@ -1311,11 +1311,11 @@ async function acceptAdvanced(ref,label,identity){
 const tools=createWorkbenchTools({mount:$('advancedTools'),api,pin:()=>currentPhoto()?pinVisible():null,
  identify:workbenchIdentity,accept:acceptAdvanced,announce,onSettings:goSettings});
 const deskMount=$('unified-ai');
-desk=createAiDesk({mount:deskMount,api,state:()=>({name:currentPhoto()?.name,hasPhoto:!!activeMedia,signedIn,busy:ui.exporting||!imageRuntimeReady||!!facePanel?.isBusy(),model:selectedModel(),connection:picker.connection,validModel:picker.valid()}),
+desk=createAiDesk({mount:deskMount,api,state:()=>({name:currentPhoto()?.name,hasPhoto:!!activeMedia,signedIn,busy:ui.exporting||!!facePanel?.isBusy(),imageRuntimeReady,imageRuntimeMessage,model:selectedModel(),connection:picker.connection,validModel:picker.valid()}),
   pin:pinVisible,pinDisplayed:pinVisible,showPicture:receivePicture,recordPicture:receivePicture,owns:ref=>currentPhoto()&&indexFor(currentPhoto(),ref)>=0,setClassic(){},login:signIn,modelElement:()=>modelGroup,
   savedRuns:()=>currentPhoto()?.runs,remember:(mode,id)=>{const p=currentPhoto();if(!p||p.metadataOnly||p.runs?.[mode]===id)return;p.runs||={};if(id)p.runs[mode]=id;else delete p.runs[mode];safeDraft(p);}});
 facePanel=createFacePanel({mount:$('unified-face'),api,identify:workbenchIdentity,pin:pinVisible,
- state:()=>({hasPhoto:!!activeMedia,width:currentPhoto()?.width||0,height:currentPhoto()?.height||0,busy:ui.exporting||!imageRuntimeReady||!!desk?.locked(),signedIn,validModel:picker.valid(),model:selectedModel(),connection:picker.connection,preview:ui.previewId!==null,selecting:ui.editing==='face-rect'}),
+ state:()=>({hasPhoto:!!activeMedia,width:currentPhoto()?.width||0,height:currentPhoto()?.height||0,busy:ui.exporting||!!desk?.locked(),imageRuntimeReady,imageRuntimeMessage,signedIn,validModel:picker.valid(),model:selectedModel(),connection:picker.connection,preview:ui.previewId!==null,selecting:ui.editing==='face-rect'}),
  accept:async(ref,label,identity)=>{await acceptAdvanced(ref,label,identity);return workbenchIdentity();},
  selectRectangle:()=>{settleCanvasInput();finishPendingEdit();setTool('face-rect');},
  repaint:paintCanvas,changed:updateChrome,modelElement:()=>modelGroup,login:signIn});

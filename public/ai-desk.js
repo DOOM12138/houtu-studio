@@ -175,12 +175,12 @@ export function createAiDesk(host){
   pane.setAttribute('aria-labelledby',modeButtons[mode].id);
   const otherBusy=executing(runs[otherMode()]);
   const review=run?.resumeBlock&&!busy&&run.current;
-  const unavailable=locked||(review?false:!h.hasPhoto||!h.signedIn||h.validModel===false||h.busy||busy||otherBusy||run&&!run.current||(!run&&mode==='semi'&&!draft.operations.length)||Boolean(problem));
+  const unavailable=locked||(review?false:!h.hasPhoto||!h.signedIn||h.imageRuntimeReady===false||h.validModel===false||h.busy||busy||otherBusy||run&&!run.current||(!run&&mode==='semi'&&!draft.operations.length)||Boolean(problem));
   submit.disabled=Boolean(unavailable);submit.hidden=!!run?.done;
   const label=step?.name||(mode==='semi'?toolName(draft.operations[0])||'所选功能':'');
   submit.textContent=locked?'正在提交…':busy?'正在处理…':review?(run.resumeBlock.kind==='quality-review'?'查看验收问题':'查看待处理步骤'):!h.hasPhoto?'先导入照片':!h.signedIn?'请先登录 ChatGPT':mode==='auto'?(run?'继续全自动':'开始全自动'):(run?'执行下一步':'开始第一步')+(label?' · '+label:'');
   if(review&&!noticeIsError)message.textContent=run.resumeBlock.message;
-  else if(!notice)message.textContent=problem||(otherBusy?names[otherMode()]+'正在运行，可先选功能，完成后再开始。':h.validModel===false?'所选模型暂不可用，请在模型设置中重新选择。':run&&!run.current?'此照片已切换版本，可以查看已保存结果。':run&&!busy&&['paused','error','interrupted'].includes(run.queue)?run.message:'');
+  else if(!notice)message.textContent=h.imageRuntimeMessage||problem||(otherBusy?names[otherMode()]+'正在运行，可先选功能，完成后再开始。':h.validModel===false?'所选模型暂不可用，请在模型设置中重新选择。':run&&!run.current?'此照片已切换版本，可以查看已保存结果。':run&&!busy&&['paused','error','interrupted'].includes(run.queue)?run.message:'');
   for(const control of other.querySelectorAll('button'))control.disabled=locked;
   old.disabled=locked;dataArea.inert=locked||busy;
   signInButton.hidden=!host.login||!!h.signedIn;

@@ -5,7 +5,7 @@ import {replaceFile} from '../lib/files.mjs';
 const UUID=/^[a-f0-9-]{36}$/,EMAIL=/^[^@\s]+@[^@\s]+$/;
 export function accountSnapshot(value){
  if(value?.kind==='relay'){
-  if(!UUID.test(value.id||'')||value.id!==value.bindingId||!UUID.test(value.connectionId||'')||typeof value.label!=='string'||!value.label.trim()||value.label.length>80||typeof value.baseUrl!=='string'||value.baseUrl.length>2048||!['responses','chat-completions'].includes(value.analysisProtocol)||!['responses','images-edits'].includes(value.imageProtocol))return null;
+  if(!UUID.test(value.id||'')||value.id!==value.bindingId||!UUID.test(value.connectionId||'')||typeof value.label!=='string'||!value.label.trim()||value.label.length>80||typeof value.baseUrl!=='string'||value.baseUrl.length>2048||!['responses','chat-completions'].includes(value.analysisProtocol)||!['responses','images-edits','none'].includes(value.imageProtocol))return null;
   let url;try{url=new URL(value.baseUrl);}catch{return null;}if(url.username||url.password||url.search||url.hash||!['https:','http:'].includes(url.protocol)||url.protocol==='http:'&&url.hostname!=='127.0.0.1')return null;
   return {id:value.id,kind:'relay',connectionId:value.connectionId,bindingId:value.bindingId,label:value.label,baseUrl:url.href.replace(/\/+$/,''),analysisProtocol:value.analysisProtocol,imageProtocol:value.imageProtocol,email:'',plan:'api'};
  }

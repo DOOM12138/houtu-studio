@@ -1,3 +1,4 @@
+import {DEEPSEEK_PRESET,isDeepSeekOfficialUrl} from './connection-presets.js';
 // Connection management never reads a saved secret back into the browser.
 export function mountConnectionSettings(mount,{onChange=()=>{}}={}){
  const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
@@ -5,22 +6,23 @@ export function mountConnectionSettings(mount,{onChange=()=>{}}={}){
  const input=(id,type='text')=>{const n=node('input');n.id=id;n.type=type;n.style.minWidth='0';n.style.width='100%';n.style.maxWidth='100%';n.style.boxSizing='border-box';return n;};
  const button=(text,id,fn)=>{const n=node('button',text);n.type='button';n.id=id;n.onclick=fn;return n;};
  const paragraph=text=>{const p=node('p',text);p.className='hint';p.style.overflowWrap='anywhere';return p;};
- mount.style.minWidth='0';mount.replaceChildren(node('h3','中转站与整套连接'));
- mount.append(paragraph('无需登录 ChatGPT，可直接填写中转站地址和 API Key。每套连接单独保存；同一地址可以绑定不同 Key。整套切换后，新任务使用所选连接，已有任务保留原绑定。'));
+ mount.style.minWidth='0';mount.replaceChildren(node('h3','API Key 与整套连接'));
+ mount.append(paragraph('无需登录 ChatGPT，可直接配置 DeepSeek 官方 API 或中转站。每套连接单独保存；同一地址可以绑定不同 Key。整套切换后，新任务使用所选连接，已有任务保留原绑定。'));
  const current=paragraph('正在读取当前连接…');current.id='connection-current';
  const select=node('select');select.id='connection-select';select.style.width='100%';select.style.maxWidth='100%';select.style.minWidth='0';
  const status=paragraph('');status.id='connection-status';status.setAttribute('role','status');
  const cards=node('div');cards.id='connection-list';
  const form=node('form');form.id='connection-form';form.style.display='grid';form.style.gap='10px';form.style.minWidth='0';
  const heading=node('h4','新增中转连接'),name=input('connection-name'),url=input('connection-url','url'),key=input('connection-key','password'),defaultModel=input('connection-default-model'),imageModel=input('connection-image-model');
+ const preset=node('select');preset.id='connection-preset';preset.add(new Option('自定义 API／中转站','custom'));preset.add(new Option('DeepSeek V4 Flash · 官方 Key','deepseek'));preset.style.maxWidth='100%';preset.style.minWidth='0';
  name.required=true;name.maxLength=80;url.required=true;url.maxLength=2000;url.placeholder='https://relay.example/v1';key.autocomplete='new-password';key.spellcheck=false;key.setAttribute('autocapitalize','off');key.placeholder='输入此连接的 API Key';defaultModel.maxLength=128;imageModel.maxLength=128;
  const analysis=node('select');analysis.id='connection-analysis-protocol';analysis.add(new Option('Responses API','responses'));analysis.add(new Option('Chat Completions API','chat-completions'));
- const image=node('select');image.id='connection-image-protocol';image.add(new Option('Responses 内置绘图','responses'));image.add(new Option('Images Edits API','images-edits'));
+ const image=node('select');image.id='connection-image-protocol';image.add(new Option('Responses 内置绘图','responses'));image.add(new Option('Images Edits API','images-edits'));image.add(new Option('仅分析／不提供出图','none'));
  for(const n of [analysis,image]){n.style.width='100%';n.style.minWidth='0';n.style.maxWidth='100%';}
  const save=node('button','保存连接');save.type='submit';save.id='connection-save';const cancel=button('取消编辑','connection-cancel',()=>reset());cancel.hidden=true;
  const actions=node('div');actions.className='settings-actions';actions.append(save,cancel);
  const protocolHint=paragraph('');protocolHint.id='connection-image-hint';
- form.append(heading,label('连接名称',name),label('中转站 API 地址',url),label('API Key',key),label('分析协议',analysis),label('出图协议',image),label('默认主模型／Images Edits 出图模型（选填）',defaultModel),label('Responses 绘图工具模型（选填）',imageModel),protocolHint,paragraph('已存 Key 不会显示。编辑时留空表示保留原 Key；输入新 Key 表示替换并建立新的绑定版本。出图协议与模型需由中转站实际支持。'),actions);
+ form.append(heading,label('快捷配置',preset),label('连接名称',name),label('API 基础地址',url),label('API Key',key),label('分析协议',analysis),label('出图协议',image),label('默认主模型／Images Edits 出图模型（选填）',defaultModel),label('Responses 绘图工具模型（选填）',imageModel),protocolHint,paragraph('已存 Key 不会显示。编辑时留空表示保留原 Key；输入新 Key 表示替换并建立新的绑定版本。出图协议与模型需由服务实际支持。'),actions);
  mount.append(current,label('整套任务连接',select),status,cards,form);
  let profiles=[],selectedId='official',editing=null,pending=false,runtimeBusy=false,loaded=false,stopped=false,epoch=0;
  const announce=()=>{window.dispatchEvent(new Event('houtu:connections-changed'));try{localStorage.setItem('houtu-connections-updated',String(Date.now()));}catch{}onChange();};
@@ -33,13 +35,13 @@ export function mountConnectionSettings(mount,{onChange=()=>{}}={}){
  const controls=()=>[...mount.querySelectorAll('input,select,button')];
  function disabled(){
   for(const c of controls())c.disabled=pending||runtimeBusy||!loaded;
-  imageModel.disabled=pending||runtimeBusy||!loaded||image.value==='images-edits';protocolHint.textContent=image.value==='images-edits'?'Images Edits 使用当前所选主模型或此连接明确配置的默认模型；不另行替换绘图模型。':'Responses 可选择独立绘图工具模型；主模型与返回绘图引擎分别记录。';
+  imageModel.disabled=pending||runtimeBusy||!loaded||image.value!=='responses'||isDeepSeekOfficialUrl(url.value);protocolHint.textContent=isDeepSeekOfficialUrl(url.value)?'DeepSeek Flash 用于读图分析与修图规划，不直接出图。deepseek-v4-flash 是官方保留的兼容名，现由官方路由至新版 Flash；请求名和实际回执分别记录。':image.value==='none'?'此连接仅用于分析，不提交图片生成；本地调色和导出可继续使用。':image.value==='images-edits'?'Images Edits 使用当前所选主模型或此连接明确配置的默认模型；不另行替换绘图模型。':'Responses 可选择独立绘图工具模型；主模型与返回绘图引擎分别记录。';
   for(const c of mount.querySelectorAll('[data-remove-connection]'))if(c.dataset.removeConnection===selectedId)c.disabled=true;
  }
  function render(){
   select.replaceChildren(new Option('官方 ChatGPT 登录','official'));
   for(const p of profiles)select.add(new Option(p.name+' · '+p.id.slice(-6),p.id));select.value=selectedId;
-  const p=profiles.find(p=>p.id===selectedId);current.textContent='当前整套连接：'+(p?p.name+' · 中转 API':'官方 ChatGPT 登录')+(runtimeBusy?'。任务正在运行，连接配置暂不能修改。':'');
+  const p=profiles.find(p=>p.id===selectedId);current.textContent='当前整套连接：'+(p?p.name+(isDeepSeekOfficialUrl(p.baseUrl)?' · DeepSeek 官方 API':' · 中转 API'):'官方 ChatGPT 登录')+(runtimeBusy?'。任务正在运行，连接配置暂不能修改。':'');
   cards.replaceChildren();
   for(const p of profiles){
    const card=node('article');card.className='settings-group';card.style.minWidth='0';card.append(node('h4',p.name),paragraph(p.baseUrl),paragraph((p.id===selectedId?'当前使用 · ':'')+(p.hasKey?'Key 已保存':'尚未配置 Key')+' · '+p.analysisProtocol+' / '+p.imageProtocol));
@@ -50,7 +52,7 @@ export function mountConnectionSettings(mount,{onChange=()=>{}}={}){
   disabled();
  }
  function reset(){editing=null;form.reset();key.value='';key.required=true;key.placeholder='输入此连接的 API Key';heading.textContent='新增中转连接';save.textContent='保存连接';cancel.hidden=true;disabled();}
- function edit(p){editing=p.id;name.value=p.name;url.value=p.baseUrl;key.value='';key.required=false;key.placeholder='留空保留已存 Key；输入新 Key 替换';analysis.value=p.analysisProtocol;image.value=p.imageProtocol;defaultModel.value=p.defaultModel||'';imageModel.value=image.value==='images-edits'?'':p.imageModel||'';heading.textContent='编辑中转连接';save.textContent='保存修改';cancel.hidden=false;disabled();name.focus();message('正在编辑“'+p.name+'”。已存 Key 不会回显。');}
+ function edit(p){editing=p.id;preset.value=isDeepSeekOfficialUrl(p.baseUrl)?'deepseek':'custom';name.value=p.name;url.value=p.baseUrl;key.value='';key.required=false;key.placeholder='留空保留已存 Key；输入新 Key 替换';analysis.value=p.analysisProtocol;image.value=p.imageProtocol;defaultModel.value=p.defaultModel||'';imageModel.value=image.value!=='responses'?'':p.imageModel||'';heading.textContent='编辑 API 连接';save.textContent='保存修改';cancel.hidden=false;disabled();name.focus();message('正在编辑“'+p.name+'”。已存 Key 不会回显。');}
  async function refresh(){
   const token=++epoch;
   try{const data=await request('/api/connections');if(token!==epoch||stopped)return;
@@ -58,9 +60,11 @@ export function mountConnectionSettings(mount,{onChange=()=>{}}={}){
   }catch(error){if(token!==epoch||stopped)return;loaded=false;message('连接配置暂时无法读取，请刷新重试。',true);disabled();}
  }
  async function perform(action){if(pending||runtimeBusy)return;pending=true;disabled();const submittedKey=key.value.trim();try{await action();}catch(error){message(String(error.message||'连接操作未完成。').split(submittedKey||'\u0000').join('[Key 已隐藏]'),true);await refresh();}finally{pending=false;disabled();}}
- image.onchange=()=>{if(image.value==='images-edits')imageModel.value='';disabled();};
+ preset.onchange=()=>{const choice=preset.value;reset();preset.value=choice;if(choice==='deepseek'){name.value=DEEPSEEK_PRESET.name;url.value=DEEPSEEK_PRESET.baseUrl;analysis.value=DEEPSEEK_PRESET.analysisProtocol;image.value=DEEPSEEK_PRESET.imageProtocol;defaultModel.value=DEEPSEEK_PRESET.defaultModel;heading.textContent='新增 DeepSeek 连接';cancel.hidden=false;disabled();message('已填入 DeepSeek 官方设置，请输入此连接自己的 Key；保存后再明确选用。');key.focus();}};
+ url.onchange=()=>{if(isDeepSeekOfficialUrl(url.value)){image.value='none';imageModel.value='';}disabled();};
+ image.onchange=()=>{if(image.value!=='responses')imageModel.value='';disabled();};
  select.onchange=()=>{const id=select.value;void perform(async()=>{await request('/api/connections/select',{id});await refresh();announce();message('已整套切换到'+(profiles.find(p=>p.id===id)?.name||'官方 ChatGPT')+'；已有任务不会更换绑定。');});};
- form.onsubmit=event=>{event.preventDefault();if(!form.reportValidity())return;void perform(async()=>{const body={...(editing?{id:editing}:{}),name:name.value.trim(),baseUrl:url.value.trim(),analysisProtocol:analysis.value,imageProtocol:image.value,defaultModel:defaultModel.value.trim()||null,imageModel:image.value==='images-edits'?null:imageModel.value.trim()||null,...(key.value.trim()?{apiKey:key.value.trim()}:{})};await request('/api/connections/save',body);key.value='';reset();await refresh();announce();message('连接已保存，Key 已从表单清空。请明确选择整套连接后使用。');});};
+ form.onsubmit=event=>{event.preventDefault();if(!form.reportValidity())return;void perform(async()=>{const body={...(editing?{id:editing}:{}),name:name.value.trim(),baseUrl:url.value.trim(),analysisProtocol:analysis.value,imageProtocol:image.value,defaultModel:defaultModel.value.trim()||null,imageModel:image.value!=='responses'?null:imageModel.value.trim()||null,...(key.value.trim()?{apiKey:key.value.trim()}:{})};await request('/api/connections/save',body);key.value='';reset();await refresh();announce();message('连接已保存，Key 已从表单清空。请明确选择整套连接后使用。');});};
  reset();void refresh();const timer=setInterval(()=>{if(!pending)void refresh();},5000);window.addEventListener('pagehide',()=>{stopped=true;clearInterval(timer);},{once:true});
  return {reload:refresh,stop(){stopped=true;clearInterval(timer);}};
 }

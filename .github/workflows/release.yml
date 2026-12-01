@@ -28,6 +28,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      - run: npm run test:connections-ui
       - run: npm run test:studio-ui
       - run: npm run test:culling-ui
       - run: npm run test:picture-preview-ui
