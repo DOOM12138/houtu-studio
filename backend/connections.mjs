@@ -3,7 +3,7 @@ import {mkdir,readFile,writeFile,chmod,unlink} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {replaceFile} from '../lib/files.mjs';
 import {normalizeModel} from '../public/model-options.js';
-import {isDeepSeekOfficialUrl} from '../public/connection-presets.js';
+import {isDeepSeekOfficialUrl,isQwenLegacyUrl} from '../public/connection-presets.js';
 
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const analysisProtocols=['responses','chat-completions'],imageProtocols=['responses','images-edits','qwen-images','none'];
@@ -52,7 +52,7 @@ export class ConnectionStore{
  view(){return {selectedId:this.state.selectedId,connections:this.state.connections.map(publicConnection)};}
  current(){const p=this.state.connections.find(p=>p.id===this.state.selectedId);return p?structuredClone(p):null;}
  get(id){const p=this.state.connections.find(p=>p.id===id);return p?structuredClone(p):null;}
- save(input){return this.update(draft=>{if(!object(input))throw Error('连接设置格式无效。');const previous=input.id?draft.connections.find(p=>p.id===input.id):null;if(input.id&&!previous)throw Error('连接不存在。');if(!previous&&draft.connections.length>=100)throw Error('最多保存 100 个连接。');const profile=profileValue(input,previous,{allowLoopback:this.allowLoopback});if(previous)draft.connections.splice(draft.connections.indexOf(previous),1,profile);else draft.connections.push(profile);return publicConnection(profile);});}
+ save(input){return this.update(draft=>{if(!object(input))throw Error('连接设置格式无效。');const previous=input.id?draft.connections.find(p=>p.id===input.id):null;if(input.id&&!previous)throw Error('连接不存在。');if(!previous&&draft.connections.length>=100)throw Error('最多保存 100 个连接。');const profile=profileValue(input,previous,{allowLoopback:this.allowLoopback});if(profile.imageProtocol==='qwen-images'&&isQwenLegacyUrl(profile.baseUrl))throw Error('Qwen Image 3.0 请填写百炼业务空间专属地址，不能使用旧 DashScope 地址；现有连接未修改。');if(previous)draft.connections.splice(draft.connections.indexOf(previous),1,profile);else draft.connections.push(profile);return publicConnection(profile);});}
  select(id){return this.update(draft=>{if(id!=='official'&&!draft.connections.some(p=>p.id===id))throw Error('连接不存在。');draft.selectedId=id;return this.safeView(draft);});}
  remove(id){return this.update(draft=>{if(id==='official'||draft.selectedId===id)throw Error('请先切换到其他连接，再删除此连接。');const i=draft.connections.findIndex(p=>p.id===id);if(i<0)throw Error('连接不存在。');draft.connections.splice(i,1);return this.safeView(draft);});}
  safeView(state){return {selectedId:state.selectedId,connections:state.connections.map(publicConnection)};}

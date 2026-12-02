@@ -28,15 +28,19 @@ Flash 可用于照片分析、调色建议、修图规划及复核；官方 API 
 
 ### Qwen 图像编辑（百炼）
 
-「快捷配置 → Qwen 图像编辑 · 百炼 Key」预填北京地址、`qwen3-vl-plus` 分析模型及 `qwen-image-3.0-pro` 绘图模型。可以明确改成 `qwen-image-3.0`。地址可替换为控制台提供的同区域业务空间地址；Key、模型与地址必须属于同一区域。保存并明确选用后，分析与绘图使用同一套连接，无需 ChatGPT 登录。
+1.40.18 起，「快捷配置 → Qwen 图像编辑 · 百炼 Key」要求填写百炼业务空间 ID 和 Key 所在地域，自动构成业务空间专属 API 基础地址；不再预填旧 DashScope 地址。北京示例：`https://你的业务空间ID.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`。业务空间 ID 在百炼控制台的业务空间详情中复制，不是 API Key。也可直接粘贴控制台提供的完整地址。默认预填`qwen3-vl-plus` 分析模型及 `qwen-image-3.0-pro` 绘图模型。可以明确改成 `qwen-image-3.0`。地址可替换为控制台提供的同区域业务空间地址；Key、模型与地址必须属于同一区域。保存并明确选用后，分析与绘图使用同一套连接，无需 ChatGPT 登录。
 
 Qwen 使用 JSON `images/generations`，并非 multipart `images/edits`。本站当前接入支持 base64 返回的 Image 3.0 两个模型，每次编辑返回一张图；请求与实际绘图模型分别记录，实际型号未返回时保持未知。普通 Qwen 文字／读图模型本身不返回成片。
 
 输入包含目标原图／裁片、上下文和参考图，按顺序全部发送，最多3张。每张最多10MB，边长不超过8000像素，长宽比不超过10:1。1.40.17起，Qwen目标图、上下文和参考图自动准备9MB以内的发送副本：先重压缩，仍超限才按比例缩小PNG，并记录每张实际输入的尺寸和体积。原图、局部裁片及合成底图保持。参考数量或比例超限仍明确提示，不静默丢图、不自动换型或重发。官方接口不接收像素蒙版，本站仍以原有裁片、保护蒙版和本地回贴控制范围；原尺寸导出沿用本站合成流程，并不表示云端返回了相机原生分辨率。
 
+旧连接升级：点击原连接的「编辑」，填写业务空间 ID、选择同地域，Key 留空可保留已存密钥，再保存并明确选用。更换地址会产生新绑定，旧失败请求不会自动重发；如需新图，由用户从新连接明确发起新任务。旧配置仍可读取和编辑，分析能力不被删除，旧地址的绘图在提交前明确拦下。
+
+HTTP 404 不代表图片太大。请分别核对接口地址、业务空间 ID、地域和模型开通权限；通用模型列表成功不证明绘图接口可用。错误导出保留受控接口类型与已知服务错误码，未知不推断。
+
 「测试模型列表」只检查列表。接口和界面使用隔离服务回归，不等于真实百炼 Key、云端出图或厚涂效果已通过验收。
 
-依据：[Qwen 图像生成与编辑 API](https://help.aliyun.com/en/model-studio/qwen-image-generation-and-editing-api-reference)、[视觉分析接口](https://help.aliyun.com/en/model-studio/qwen-vl-compatible-with-openai)。
+依据：[业务空间域名与旧域名限制](https://help.aliyun.com/zh/model-studio/regions/)、[Qwen 图像生成与编辑 API](https://help.aliyun.com/en/model-studio/qwen-image-generation-and-editing-api-reference)、[视觉分析接口](https://help.aliyun.com/en/model-studio/qwen-vl-compatible-with-openai)。
 
 ### 自定义接口
 
