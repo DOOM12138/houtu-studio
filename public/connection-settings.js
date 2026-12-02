@@ -36,7 +36,7 @@ export function mountConnectionSettings(mount,{onChange=()=>{}}={}){
  function disabled(){
   for(const c of controls())c.disabled=pending||runtimeBusy||!loaded;
   imageModel.required=image.value==='qwen-images';
-  imageModel.disabled=pending||runtimeBusy||!loaded||!['responses','qwen-images'].includes(image.value)||isDeepSeekOfficialUrl(url.value);protocolHint.textContent=isDeepSeekOfficialUrl(url.value)?'DeepSeek Flash 用于读图分析与修图规划，不直接出图。deepseek-v4-flash 是官方保留的兼容名，现由官方路由至新版 Flash；请求名和实际回执分别记录。':image.value==='qwen-images'?'Qwen：同一套地址和 Key，主模型负责读图分析，绘图模型负责编辑。区域、地址与 Key 必须匹配；3.0 系列最多3张输入，每张不超过10MB。不支持服务端蒙版，框选由本站裁片与回贴保护；不自动换模型。':image.value==='none'?'此连接仅用于分析，不提交图片生成；本地调色和导出可继续使用。':image.value==='images-edits'?'Images Edits 使用当前所选主模型或此连接明确配置的默认模型；不另行替换绘图模型。':'Responses 可选择独立绘图工具模型；主模型与返回绘图引擎分别记录。';
+  imageModel.disabled=pending||runtimeBusy||!loaded||!['responses','qwen-images'].includes(image.value)||isDeepSeekOfficialUrl(url.value);protocolHint.textContent=isDeepSeekOfficialUrl(url.value)?'DeepSeek Flash 用于读图分析与修图规划，不直接出图。deepseek-v4-flash 是官方保留的兼容名，现由官方路由至新版 Flash；请求名和实际回执分别记录。':image.value==='qwen-images'?'Qwen：同一套地址和 Key，主模型负责读图分析，绘图模型负责编辑。区域、地址与 Key 必须匹配；3.0 系列最多3张输入，每张发送副本自动适配至9MB以内，原图保留。不支持服务端蒙版，框选由本站裁片与回贴保护；不自动换模型。':image.value==='none'?'此连接仅用于分析，不提交图片生成；本地调色和导出可继续使用。':image.value==='images-edits'?'Images Edits 使用当前所选主模型或此连接明确配置的默认模型；不另行替换绘图模型。':'Responses 可选择独立绘图工具模型；主模型与返回绘图引擎分别记录。';
   for(const c of mount.querySelectorAll('[data-remove-connection]'))if(c.dataset.removeConnection===selectedId)c.disabled=true;
  }
  function render(){
