@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import path from 'node:path';import {tmpdir} from 'node:os';import sharp from 'sharp';
 import {RelayBridge} from '../lib/relay-bridge.mjs';import {QWEN_PRESET} from '../public/connection-presets.js';import {deskFixture} from './helpers/desk-fixture.mjs';
+import {unzipSync,strFromU8} from 'fflate';
 const key='fixture-qwen-key-not-real',model=QWEN_PRESET.defaultModel,draw=QWEN_PRESET.imageModel;
 const json=value=>new Response(JSON.stringify(value),{headers:{'Content-Type':'application/json'}});
 async function fixture(t,reply=null){
@@ -36,4 +37,23 @@ test('Qwen account binding persists without official login and source reaches th
  for(let i=0;i<300;i++){result=await f.ok('/api/jobs/'+job.id);if(['done','error'].includes(result.status))break;await new Promise(r=>setTimeout(r,30));}
  assert.equal(result.status,'done',JSON.stringify(result));assert.ok(result.outputUrl);assert.ok((await fetch(f.origin+result.outputUrl)).ok);assert.equal(g.calls.filter(c=>c.url.endsWith('/images/generations')).length,1);assert.equal(f.bridge.images.length,0);
  await f.restart();const restored=await f.ok('/api/connections');assert.equal(restored.selectedId,saved.id);assert.equal(restored.connections[0].bindingId,saved.bindingId);assert.equal(restored.connections[0].imageModel,draw);assert.ok(!JSON.stringify(restored).includes(key));
+});
+
+test('explicit Qwen image requests do not depend on a generic model catalog or its availability',async t=>{
+ const f=await fixture(t);let catalogs=0,images=0;
+ const bridge=new RelayBridge(f.profile,{fetchImpl:async(url,init)=>{if(url.endsWith('/models')){catalogs++;throw Error('Catalog unavailable');}images++;assert.ok(url.endsWith('/images/generations'));assert.equal(JSON.parse(init.body).model,draw);return json({data:[{b64_json:f.b64}]});}});
+ const job={model};await bridge.begin(job,'edit',f.files[0]);assert.equal(catalogs,0);assert.equal(images,1);assert.equal(job.requestedImageModel,draw);assert.equal(job.resolvedImageModel,null);
+});
+
+test('image service errors retain phase, HTTP status and safe failure code in exported logs without leaking credentials',async t=>{
+ const f=await deskFixture();t.after(()=>f.close());f.bridge.signed=false;let images=0,catalogs=0;
+ f.app.bridge.relayFactory=p=>new RelayBridge(p,{fetchImpl:async(url)=>{if(url.endsWith('/models')){catalogs++;throw Error('No catalog for image models');}images++;return new Response(JSON.stringify({error:{code:'invalid_api_key',message:'DO-NOT-EXPORT '+key}}),{status:401,headers:{'Content-Type':'application/json'}});}});
+ const saved=(await f.ok('/api/connections/save',{...QWEN_PRESET,apiKey:key})).connection;await f.ok('/api/connections/select',{id:saved.id});
+ const job=await f.ok('/api/jobs',{source:await f.source(),operation:'face',model});let result;
+ for(let i=0;i<300;i++){result=await f.ok('/api/jobs/'+job.id);if(['error','done'].includes(result.status))break;await new Promise(r=>setTimeout(r,20));}
+ assert.equal(result.status,'error');assert.equal(images,1);assert.equal(catalogs,0);
+ const logs=await f.app.diagnostics.read({workflowId:result.workflowId,hours:0});const entry=logs.entries.find(e=>e.event==='request.failed');assert.equal(entry.error.code,'RELAY_HTTP_ERROR');assert.equal(entry.error.category,'auth');assert.equal(entry.data.httpStatus,401);assert.equal(entry.data.requestPhase,'image-generation');assert.equal(entry.data.requestedImageModel,draw);assert.equal(entry.data.requestedModel,model);
+ const workflow=await f.ok('/api/workflows/'+result.workflowId),failed=workflow.steps.find(s=>s.id==='generate');assert.equal(failed.safeFailure.code,'RELAY_HTTP_ERROR');assert.equal(failed.attempts[0].safeFailure.code,'RELAY_HTTP_ERROR');
+ const receipt=await f.app.diagnostics.export({workflowId:workflow.id,hours:0},workflow),asset=await f.app.diagnostics.asset(receipt.id),zip=unzipSync(await fs.readFile(asset.file));
+ const summary=JSON.parse(strFromU8(zip['workflow-summary.json']));assert.equal(summary.steps.find(s=>s.id==='generate').error.code,'RELAY_HTTP_ERROR');const text=Object.values(zip).map(strFromU8).join('');for(const secret of [key,'DO-NOT-EXPORT','Bearer '])assert.equal(text.includes(secret),false);
 });
