@@ -38,6 +38,10 @@ Qwen 使用 JSON `images/generations`，并非 multipart `images/edits`。本站
 
 HTTP 404 不代表图片太大。请分别核对接口地址、业务空间 ID、地域和模型开通权限；通用模型列表成功不证明绘图接口可用。错误导出保留受控接口类型与已知服务错误码，未知不推断。
 
+1.40.19 起，局部回贴会尝试从原裁片和 AI 回传图匹配多处结构特征，定位一致缩放和位移后再放回原位置，不再把不同画幅直接拉伸进选区。只修改选区与实际回传内容重叠的区域；缺失区域保留原图。需要纠正取景但匹配多解、证据不足时暂停，保留原图及 AI 原始图，不自动重出。原有任务可在「合成与保存」点击「只重新合成」，复用旧生成结果。支持缩放和位移定位，不宣称能修复任意旋转、透视或模型重画的姿态。
+
+Qwen 按图1实际比例指定输出尺寸，输入小于2048长边时不额外缩小，过大时等比例约束至2048长边，并满足接口最低像素面积。诊断记录上传副本、回传、原图坐标、匹配数、结构相关性和覆盖范围；本机匹配指标不等于人物身份或厚涂效果验收。
+
 「测试模型列表」只检查列表。接口和界面使用隔离服务回归，不等于真实百炼 Key、云端出图或厚涂效果已通过验收。
 
 依据：[业务空间域名与旧域名限制](https://help.aliyun.com/zh/model-studio/regions/)、[Qwen 图像生成与编辑 API](https://help.aliyun.com/en/model-studio/qwen-image-generation-and-editing-api-reference)、[视觉分析接口](https://help.aliyun.com/en/model-studio/qwen-vl-compatible-with-openai)。

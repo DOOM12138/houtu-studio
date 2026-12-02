@@ -138,9 +138,19 @@ try{
  await upload(320,440,'synthetic-new-owner.png',193);assert.equal(await page.locator('#face-paint-generate').isDisabled(),true);
  assert.equal(await page.locator('#face-paint-compose').isDisabled(),true);assert.equal(f.bridge.images.length,before+1);
  assert.equal(await page.evaluate(()=>window.faceTestCanvas===document.querySelector('#stage')),true,'same host canvas');
+ // A provider that returns a square for a portrait crop must not replace the
+ // current canvas, and the geometry error must outrank a ready-runtime hint.
+ await page.unroute('**/api/studio/ai-runs/*/next');await selectModel();await page.locator('#fit').click();await rectangle(320,440);
+ const owner=photoId(),untouched=await draft(owner),count=f.bridge.images.length,wrong=(await sharp({create:{width:512,height:512,channels:3,background:'#987654'}}).png().toBuffer()).toString('base64');
+ f.bridge.prependListener('notification',(method,params)=>{if(method==='item/completed'&&params.item?.type==='imageGeneration')params.item.result=wrong;});
+ await page.locator('#face-paint-generate').click();await until(async()=>{const r=await record();return r?.jobId&&(await f.ok('/api/jobs/'+r.jobId)).status==='error';},'geometry mismatch blocked');
+ await page.waitForFunction(()=>document.querySelector('#face-paint-status').textContent.includes('停止回贴'));
+ assert.equal((await draft(owner)).cursor,untouched.cursor,'bad geometry never enters canvas history');assert.equal(await page.locator('#face-paint-status').getAttribute('data-error'),'true');
+ await page.locator('#face-paint-refresh').click();await until(()=>page.locator('#face-paint-refresh').isEnabled(),'geometry status refreshed');assert.equal(f.bridge.images.length,count+1,'refresh never resubmits the rejected image');
+ await page.setViewportSize({width:320,height:900});await page.locator('#face-paint-status').scrollIntoViewIfNeeded();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:path.join(out,'geometry-rejected-320.png'),fullPage:true});await page.setViewportSize({width:1360,height:900});
  assert.deepEqual(errors,[]);
  await page.screenshot({path:path.join(out,'desktop.png'),fullPage:true});
- const result={pass:true,syntheticSources:4,realGenerations:0,fakeGenerations:f.bridge.images.length,modes:3,blend:[0,50,100],sameCanvas:true,viewport320:true,invalidReselect:true};
+ const result={pass:true,syntheticSources:4,realGenerations:0,fakeGenerations:f.bridge.images.length,modes:3,blend:[0,50,100],sameCanvas:true,viewport320:true,invalidReselect:true,malformedReturnBlocked:true,badGeometryNeverApplied:true,geometryErrorVisible:true};
  await fs.writeFile(path.join(out,'result.json'),JSON.stringify(result,null,2)+'\n');
  console.log(JSON.stringify(result));
 }catch(error){console.error(JSON.stringify({pageErrors:errors,url:page.url()}));await page.screenshot({path:path.join(out,'failed.png'),fullPage:true}).catch(()=>{});throw error;}

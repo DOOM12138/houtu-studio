@@ -18,14 +18,14 @@ async function fixture(t,reply=null){
  const dir=await fs.mkdtemp(path.join(tmpdir(),'houtu-qwen-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));const files=[];
  for(let i=0;i<4;i++){const file=path.join(dir,i+'.png');await fs.writeFile(file,await sharp({create:{width:80,height:96,channels:3,background:{r:20+i*30,g:50,b:90}}}).png().toBuffer());files.push(file);}
  const b64=(await fs.readFile(files[0])).toString('base64'),calls=[],profile={...TEST_QWEN,apiKey:key};
- const fetchImpl=async(url,init)=>{calls.push({url,init});if(url.endsWith('/models'))return json({data:[{id:model,input_modalities:['text','image'],output_modalities:['text']},{id:draw,input_modalities:['image'],output_modalities:['image']}]});if(url.endsWith('/chat/completions'))return json({model,choices:[{finish_reason:'stop',message:{content:'{"summary":"visible"}'}}]});return reply?reply():json({model:draw,data:[{b64_json:b64}]});};
+ const fetchImpl=async(url,init)=>{calls.push({url,init});if(url.endsWith('/models'))return json({data:[{id:model,input_modalities:['text','image'],output_modalities:['text']},{id:draw,input_modalities:['image'],output_modalities:['image']}]});if(url.endsWith('/chat/completions'))return json({model,choices:[{finish_reason:'stop',message:{content:'{"summary":"visible"}'}}]});const payload=JSON.parse(init.body),target=Array.isArray(payload.image)?payload.image[0]:payload.image;return reply?reply():json({model:draw,data:[{b64_json:target.split(',')[1]}]});};
  const bridge=new RelayBridge(profile,{fetchImpl}),events=[];bridge.on('notification',(...e)=>events.push(e));return {files,calls,bridge,events,profile,fetchImpl,b64};
 }
 test('Qwen uses the same connection but explicit different models for JSON analysis and image editing',async t=>{
  const f=await fixture(t),analysis={model};assert.equal((await f.bridge.analyzeImages(f.files.slice(0,1),'Return JSON.',analysis)).summary,'visible');assert.equal(analysis.resolvedModel,model);
  const job={model,resolvedModel:model};await f.bridge.begin(job,'Reduce fabric creases',f.files[0],f.files[1],[f.files[2]]);
  const posts=f.calls.filter(c=>c.init.method==='POST');assert.equal(posts.length,2);assert.ok(posts.every(c=>c.init.headers.Authorization==='Bearer '+key));assert.ok(posts[1].url.endsWith('/images/generations'));
- const body=JSON.parse(posts[1].init.body);assert.equal(body.model,draw);assert.equal(body.n,1);assert.equal(body.response_format,'b64_json');assert.equal(body.prompt_extend,false);assert.equal(body.image.length,3);
+ const body=JSON.parse(posts[1].init.body);assert.equal(body.model,draw);assert.equal(body.n,1);assert.equal(body.response_format,'b64_json');assert.equal(body.prompt_extend,false);assert.equal(body.image.length,3);const [ow,oh]=body.size.split('x').map(Number);assert.ok(Math.abs((ow/oh)/(80/96)-1)<.002);assert.ok(ow*oh>=512*512&&ow*oh<=2048*2048);assert.equal(job.requestedImageSize,body.size);
  for(let i=0;i<3;i++)assert.equal(body.image[i],'data:image/png;base64,'+(await fs.readFile(f.files[i])).toString('base64'));
  assert.equal(job.resolvedModel,model);assert.equal(job.requestedImageModel,draw);assert.equal(job.resolvedImageModel,draw);assert.equal(f.events.find(e=>e[0]==='item/completed')[1].item.result,f.b64);
  assert.equal(f.calls.some(c=>c.url.endsWith('/images/edits')),false);

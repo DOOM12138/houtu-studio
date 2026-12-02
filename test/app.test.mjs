@@ -162,7 +162,7 @@ test('all 75 tools have distinct compiled tasks and full-person editing does not
 
 test('local edit preserves every pixel outside the rectangle and retains original dimensions', async () => {
   const prepared = await prepareEditImage(fixtureBytes, { x: .25, y: .25, width: .5, height: .5 });
-  const green = await sharp({ create: { width: 256, height: 256, channels: 3, background: '#00aa44' } }).png().toBuffer();
+  const green = await sharp({ create: { width: prepared.region.edit.width, height: prepared.region.edit.height, channels: 3, background: '#00aa44' } }).png().toBuffer();
   const composite = await finishEditImage(green, prepared.source, prepared.region);
   const before = await sharp(prepared.source).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const after = await sharp(composite).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -184,7 +184,8 @@ test('a local job sends a crop plus full-image reference and persists full-image
   assert.equal(job.operation, 'eyes'); assert.equal(job.style, 'cos');
   assert.match(bridge.inputPath, /input\.png$/); assert.match(bridge.contextPath, /source\.png$/);
   assert.match(bridge.prompt, /图1是待编辑的局部裁片/);
-  bridge.emit('notification', 'item/completed', { threadId: 'thread-test', item: { type: 'imageGeneration', status: 'completed', result: pixel } });
+  const matchingCrop=(await readFile(bridge.inputPath)).toString('base64');
+  bridge.emit('notification', 'item/completed', { threadId: 'thread-test', item: { type: 'imageGeneration', status: 'completed', result: matchingCrop } });
   bridge.emit('notification', 'turn/completed', { threadId: 'thread-test', turn: { status: 'completed' } });
   await waitJob(origin,job.id,'done');
   const result = await (await fetch(origin + `/api/jobs/${job.id}`)).json();

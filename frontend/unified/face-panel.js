@@ -76,7 +76,7 @@ export function createFacePanel(host) {
   controls.choose.disabled=working||!s.hasPhoto||!!s.preview;
   controls.generate.disabled=working||s.busy||s.imageRuntimeReady===false||s.selecting||!s.hasPhoto||!authorized(s)||s.validModel===false||!!s.preview||!validRectangle(rect,s);
   controls.generate.textContent=working?'正在处理…':'开始'+modes[mode];
-  controls.status.textContent=s.imageRuntimeMessage||message||(!s.hasPhoto?'先导入照片。':!authorized(s)?'生成前请先连接可用账号。':s.validModel===false?'请在模型设置中重新选择可用模型。':'');
+  controls.status.textContent=(error?message:'')||(s.imageRuntimeReady===false?s.imageRuntimeMessage:'')||message||s.imageRuntimeMessage||(!s.hasPhoto?'先导入照片。':!authorized(s)?'生成前请先连接可用账号。':s.validModel===false?'请在模型设置中重新选择可用模型。':'');
   controls.status.dataset.error=String(error);
   controls.recover.hidden=!record;controls.recover.disabled=locked||polling;
   controls.fusion.disabled=locked;controls.fusion.value=blend;controls.blendLabel.textContent='原图融合 '+blend+'%';
@@ -107,7 +107,7 @@ export function createFacePanel(host) {
    rec.active=Boolean(run.busy||['running','pausing'].includes(run.queue)||job&&running(job.status));
    if(job?.status==='done'){
     workflow=await api('/api/workflows/'+rec.childWorkflowId);rec.active=false;rec.completed=true;save(rec);
-    if(rec===record&&await applyWorkflow(rec,workflow))tell(rec.composing?'溶图结果已保存并应用。':'脸部效果已保存。');
+    if(rec===record&&await applyWorkflow(rec,workflow)){const geometry=job.composition?.stages?.[0]?.geometry;tell(geometry?.mapping==='ai-result-to-source-context'?'已定位回贴并保存。'+(geometry.supportCoverage<.98?'AI未覆盖的区域保留原图，请对照检查接缝。':'请对照原图检查人物和细节。'):rec.composing?'溶图结果已保存并应用。':'脸部效果已保存。');}
    }else if(rec===record)tell(rec.nextUnknown?'提交结果尚未确认，请刷新已有任务；不会重复生成。':job?.message||run.message||(rec.active?'正在处理…':'已读取保存的任务；没有重新调用 AI。'),['error','interrupted','cancelled'].includes(job?.status)||['error','interrupted'].includes(run.queue));
    save(rec);
   }catch(e){if(rec===record)tell('读取进度失败：'+e.message+'；可刷新已有任务。',true);}
