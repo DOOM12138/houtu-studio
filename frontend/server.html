@@ -25,12 +25,14 @@
  <div class="settings-layout">
   <nav class="settings-menu" aria-label="设置分类">
    <a href="#accounts" data-settings="accounts" aria-current="true">账号与模型</a>
+   <a href="#execution" data-settings="execution">本地与云端</a>
    <a href="#storage" data-settings="storage">存储与档案</a>
    <a href="#software-updates" data-settings="software-updates">版本更新</a>
    <a href="#logs" data-settings="logs">运行日志</a>
    <a href="#help" data-settings="help">外观与帮助</a>
   </nav>
   <div class="settings-content">
+   <section id="execution" class="settings-panel" aria-labelledby="execution-title" hidden><h2 id="execution-title">本地与云端</h2><p>旧模式默认保留。新模式当前用于单项AI修图；脸部厚涂可选本地分析＋云端生成＋本地验收试点；其余混合功能待接入。</p><div id="settings-execution"></div></section>
    <section id="accounts" class="settings-panel" aria-labelledby="accounts-title">
     <h2 id="accounts-title" class="settings-heading">账号与模型</h2>
     <p class="hint">官方 ChatGPT 登录与中转站 API Key 可独立使用，任选一种。绑定中转站不需要先登录 ChatGPT。</p>

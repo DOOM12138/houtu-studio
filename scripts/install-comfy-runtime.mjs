@@ -1,0 +1,3 @@
+import fs from 'node:fs/promises';import path from 'node:path';import {fileURLToPath} from 'node:url';import {ComfyRuntime} from '../backend/comfy-runtime.mjs';
+const arg=name=>{const i=process.argv.indexOf(name);return i>=0?process.argv[i+1]:null;},root=path.resolve(arg('--root')||fileURLToPath(new URL('../',import.meta.url))),directory=path.join(root,'data'),bundle=arg('--bundle');
+try{const manager=new ComfyRuntime({root,directory});console.log('Configuring verified ComfyUI runtime; models and accounts are not included.');const result=process.argv.includes('--online')?await manager.setupOnline():await manager.install(bundle?path.resolve(bundle):undefined);console.log(JSON.stringify(result));}catch(e){console.error(e.message);process.exitCode=1;}

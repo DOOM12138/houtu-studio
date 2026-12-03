@@ -1,4 +1,5 @@
-﻿import {mountConnectionSettings} from '/connection-settings.js';
+﻿import {mountExecutionSettings} from './execution-settings.js';
+import {mountConnectionSettings} from '/connection-settings.js';
 const $=id=>document.getElementById(id),mobile=document.documentElement.dataset.platform==='android';
 let page=1,total=0,requestId=0,timer,officialCurrent=null,currentConnection=null,connections;
 const accountLabel=account=>account?.label||account?.email||'未记录身份';
@@ -65,10 +66,10 @@ try{document.documentElement.dataset.theme=localStorage.getItem('houtu-theme')||
 $('theme').onclick=()=>{const next=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=next;try{localStorage.setItem('houtu-theme',next);}catch{}};
 if(matchMedia('(max-width:700px)').matches)for(const id of ['server-storage','server-accounts'])$(id).open=false;
 const sections = new Map([
- ['accounts', $('accounts')], ['storage', $('storage')], ['software-updates', $('settings-update-panel')],
+ ['execution', $('execution')], ['accounts', $('accounts')], ['storage', $('storage')], ['software-updates', $('settings-update-panel')],
  ['logs', $('logs')], ['help', $('help')]
 ]);
-let loadedStorage=false,loadedAccount=false,models,authBusy=false,authTimer;
+let loadedExecution=false,loadedStorage=false,loadedAccount=false,models,authBusy=false,authTimer;
 function officialSignedIn(state={}){if(Object.hasOwn(state,'officialAccount'))return Boolean(state.officialAccount);if(state.account&&state.account.kind!=='relay')return true;return officialCurrent?.status==='signedIn';}
 function updateOfficialButtons(state={}){const signed=officialSignedIn(state);$('settings-login').hidden=signed;$('settings-login').textContent=state.loginPending?'继续官方 ChatGPT 登录':'登录 ChatGPT';$('settings-logout').hidden=!signed;}
 function authNotice(message,failed=false){
@@ -160,6 +161,7 @@ function section(){
   if(link.dataset.settings===name)link.setAttribute('aria-current','true');
   else link.removeAttribute('aria-current');
  }
+ if(name==='execution'&&!loadedExecution){loadedExecution=true;mountExecutionSettings($('settings-execution'));}
  if(name==='storage'&&!loadedStorage){
   loadedStorage=true;
   void refresh();

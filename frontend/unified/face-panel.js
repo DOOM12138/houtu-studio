@@ -49,6 +49,8 @@ export function createFacePanel(host) {
   const levelLabel=node('span');const levelField=field('',strength);levelField.prepend(levelLabel);
   strength.oninput=()=>{level=Number(strength.value);sync();};
   const hint=node('p','','hint');
+  const routeHint=node('p','厚涂出图：自动检测本机模型和可用显存；不可用时使用已选云端连接。','hint');routeHint.id='face-paint-route';routeHint.setAttribute('role','status');
+  const detectRoute=button('face-paint-detect','检测本地厚涂硬件',async()=>{detectRoute.disabled=true;try{const r=await api('/api/local-paint?context=1&style='+mode);const g=r.hardware.gpus.filter(g=>g.verified&&!g.software).map(g=>g.name+' · '+(g.dedicatedBytes/1024**3).toFixed(1)+' GiB显存').join('；');routeHint.textContent=(g?g+'。':'')+r.route.reason;}catch{routeHint.textContent='硬件检测暂不可用；生成时仍会重新核对，不会猜测本地能力。';}finally{detectRoute.disabled=false;}});
   const choose=button('face-paint-select','矩形框选脸部',()=>{if(locked||host.state().preview)return;host.selectRectangle();tell('在照片上按住拖动矩形，框住脸部；松开即可确认。');});choose.className='outline wide';
   const selected=node('p','','hint');
   const generate=button('face-paint-generate','开始脸部厚涂',()=>void generateImage());generate.className='primary wide';
@@ -62,11 +64,12 @@ export function createFacePanel(host) {
   const compose=button('face-paint-compose','溶图并应用',()=>void recompose());compose.className='outline wide';
   root.append(choose,selected,node('h3','处理方式'),choices,select,hint,levelField,generate,status,recover,links,divider,blendTitle,blendField,node('p','0% 使用本次效果；100% 保留原图。溶图只使用已保存的出图。','hint'),compose);
   const model=host.modelElement?.();if(model)root.append(model);
-  mount.replaceChildren(root);controls={select,modeButtons,strength,levelLabel,hint,choose,selected,generate,status,recover,links,fusion,blendLabel,compose};sync();
+  root.append(routeHint,detectRoute);mount.replaceChildren(root);controls={routeHint,detectRoute,select,modeButtons,strength,levelLabel,hint,choose,selected,generate,status,recover,links,fusion,blendLabel,compose};sync();
  }
  function sync(){
   if(!controls.generate)return;
   const s=host.state(),working=locked||!!record?.active||unresolved(record);
+  controls.routeHint.hidden=controls.detectRoute.hidden=mode==='natural';
   controls.select.disabled=controls.strength.disabled=working;
   for(const [id,b]of controls.modeButtons){b.disabled=working;b.setAttribute('aria-checked',String(mode===id));b.setAttribute('aria-pressed',String(mode===id));}
   controls.select.value=mode;controls.strength.value=level;
@@ -104,6 +107,7 @@ export function createFacePanel(host) {
    let workflow=child?await api('/api/workflows/'+child):null;
    if(workflow?.jobId)rec.jobId=workflow.jobId;
    const job=rec.jobId?await api('/api/jobs/'+rec.jobId):null;
+   const routeLabel=mount.querySelector('#face-paint-route');if(job?.paintRoute&&routeLabel)routeLabel.textContent=(job.paintRoute.effective==='local'?'本次：本地厚涂。':'本次：云端厚涂。')+job.paintRoute.reason;
    rec.active=Boolean(run.busy||['running','pausing'].includes(run.queue)||job&&running(job.status));
    if(job?.status==='done'){
     workflow=await api('/api/workflows/'+rec.childWorkflowId);rec.active=false;rec.completed=true;save(rec);

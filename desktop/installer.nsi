@@ -3,6 +3,7 @@ Unicode true
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
 !include "x64.nsh"
+!include "nsDialogs.nsh"
 Name "厚涂小站 @VERSION@"
 OutFile "@OUTPUT@"
 Icon "@ICON@"
@@ -15,17 +16,21 @@ ShowInstDetails show
 ShowUninstDetails show
 BrandingText "厚涂小站 · 免费开源"
 Var TestMode
+Var ConfigureComfy
+Var ComfyCheckbox
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\runtime\HoutuStudio.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "打开厚涂小站"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
+@COMFY_PAGE@
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
 Function .onInit
+@COMFY_INIT@
   ${IfNot} ${RunningX64}
     MessageBox MB_ICONSTOP "请在64位Windows上安装厚涂小站。"
     Abort
@@ -57,6 +62,7 @@ Function .onInit
   ${EndIf}
   ready:
 FunctionEnd
+@COMFY_FUNCTIONS@
 Function CheckDestination
   IfFileExists "$INSTDIR\.git" sourceDirectory 0
   IfFileExists "$INSTDIR\.git\*.*" sourceDirectory destinationOK
@@ -98,6 +104,7 @@ Section "厚涂小站"
   File /r "@PAYLOAD@\*.*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteINIStr "$INSTDIR\install-state.ini" "Install" "TestMode" "$TestMode"
+@COMFY_INSTALL@
   ${If} $TestMode != "1"
     CreateShortcut "$DESKTOP\厚涂小站.lnk" "$INSTDIR\runtime\HoutuStudio.exe" "" "$INSTDIR\runtime\HoutuStudio.exe"
     CreateDirectory "$SMPROGRAMS\厚涂小站"

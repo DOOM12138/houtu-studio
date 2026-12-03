@@ -31,6 +31,10 @@ import {isBellyOperation,bellyRegionOptions} from './public/belly-options.js';
 import {isSceneOperation} from './public/scene-options.js';
 import {AccountLedger,trackedBridge,accountSnapshot} from './backend/accounts.mjs';
 import {ConnectionStore} from './backend/connections.mjs';
+import {LocalPaint} from './backend/local-paint.mjs';
+import {LocalFaceReview} from './backend/local-face-review.mjs';
+import {ComfyRuntime} from './backend/comfy-runtime.mjs';
+import {ExecutionSettings,EXECUTION_MODES,capabilityRegistry,gatedNewOperation,policyError} from './backend/execution-settings.mjs';
 import {ConnectionRouter} from './backend/connection-router.mjs';
 import {RelayBridge} from './lib/relay-bridge.mjs';
 import {ImageLibrary} from './backend/library.mjs';
@@ -39,7 +43,7 @@ import {normalizeModel} from './public/model-options.js';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, readdir, realpath, rm, rename } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
@@ -77,7 +81,7 @@ import {useProjectEnvironment} from './lib/project-env.mjs';
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 useProjectEnvironment(ROOT);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.svg': 'image/svg+xml' };
-const publicJob = j => ({ identityEdgeFinish:j.identityEdgeFinish||null,eyeToneFinish:j.eyeToneFinish||null,generationFailure:j.generationFailure||null,requestKey:j.requestKey||null,pipelineParentId:j.pipelineParentId||null,id: j.id, status: j.status, account:accountSnapshot(j.account), model:j.model||null, resolvedModel:j.resolvedModel||null, strength: j.strength, paintLevel: normalizePaintLevel(j.paintLevel,j.strength), prompt: j.prompt, preserve: j.preserve,
+const publicJob = j => ({ faceReview:j.faceReview||null,localReviewConfig:j.localReviewConfig||null, executionPolicy:j.executionPolicy||null, paintRoute:j.paintRoute||null,paintSubmission:j.paintSubmission||null, identityEdgeFinish:j.identityEdgeFinish||null,eyeToneFinish:j.eyeToneFinish||null,generationFailure:j.generationFailure||null,requestKey:j.requestKey||null,pipelineParentId:j.pipelineParentId||null,id: j.id, status: j.status, account:accountSnapshot(j.account), model:j.model||null, resolvedModel:j.resolvedModel||null, strength: j.strength, paintLevel: normalizePaintLevel(j.paintLevel,j.strength), prompt: j.prompt, preserve: j.preserve,
   operation: j.operation || 'full-body', style: j.style || 'anime', areas: j.areas, selection: j.selection || null,
   parentId: j.parentId || null, imageWidth: j.imageWidth, imageHeight: j.imageHeight,
   promptMode: j.promptMode || 'guided',
@@ -87,7 +91,7 @@ const publicJob = j => ({ identityEdgeFinish:j.identityEdgeFinish||null,eyeToneF
   created: j.created, message: j.message, sourceUrl: `/images/${j.id}/source.${j.extension}`,
   outputUrl: j.output ? `/images/${j.id}/${j.output}` : null });
 
-export async function createApp({ directory = path.join(ROOT, 'data'), bridge: suppliedBridge, packageBuilder = buildPortable, composeImage = finishEditImage, platform: suppliedPlatform,targetAnalyzer:suppliedTargetAnalyzer,upscaleProcess,updatesFetcher,automaticUpdateChecks=!suppliedBridge, localAccessToken=null, vision:suppliedVision=null, clientPlatform='desktop',agentMask,agentSearch,agentCharacterLookup,agentFetchAsset,agentHardware,localRetouchAgent,allowLoopbackConnections=false } = {}) {
+export async function createApp({ directory = path.join(ROOT, 'data'), bridge: suppliedBridge, packageBuilder = buildPortable, composeImage = finishEditImage, platform: suppliedPlatform,targetAnalyzer:suppliedTargetAnalyzer,upscaleProcess,updatesFetcher,automaticUpdateChecks=!suppliedBridge, localAccessToken=null, vision:suppliedVision=null, clientPlatform='desktop',agentMask,agentSearch,agentCharacterLookup,agentFetchAsset,agentHardware,localRetouchAgent,localPaint: suppliedLocalPaint,localFaceReview:suppliedFaceReview,comfyRuntime:suppliedComfyRuntime,allowLoopbackConnections=false } = {}) {
   if(clientPlatform==='android'&&(typeof localAccessToken!=='string'||localAccessToken.length<16))throw Error('手机工作台缺少本机访问密钥。');
   const home = path.join(directory, 'codex');
   const jobsDirectory = path.join(directory, 'jobs');
@@ -99,6 +103,12 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
   const connections=new ConnectionStore(directory,{allowLoopback:allowLoopbackConnections});await connections.load();
   const officialBridge=trackedBridge(rawBridge,accounts);
   const bridge=new ConnectionRouter({official:officialBridge,store:connections});
+  const localPaint=suppliedLocalPaint||new LocalPaint({directory,hardware:agentHardware});await localPaint.load();
+  const executionSettings=new ExecutionSettings(directory);await executionSettings.load();
+  const localFaceReview=suppliedFaceReview||new LocalFaceReview({directory});await localFaceReview.load();
+  const comfyRuntime=suppliedComfyRuntime||new ComfyRuntime({root:ROOT,directory});
+  const isPainting=job=>['face','full-body'].includes(job.operation)&&['cos','anime'].includes(job.style);
+  const cancelImageJob=job=>job.paintRoute?.effective==='local'?localPaint.cancel(job):bridge.cancel(job);
   const connectionView=()=>{const view=connections.view(),selected=view.connections.find(c=>c.id===view.selectedId);return selected?{id:selected.id,bindingId:selected.bindingId,name:selected.name,kind:'relay',baseUrl:selected.baseUrl,imageProtocol:selected.imageProtocol,imageModel:selected.imageModel}:{id:'official',bindingId:accounts.current().account?.id||null,name:'官方 ChatGPT',kind:'official'};};
   const assertClientConnection=input=>{
     const expected=input?.connection;if(expected===undefined||expected===null)return;
@@ -125,8 +135,8 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
   let loginError = '';
   const workBusy=()=>Boolean(active||activePackage||critiqueActive||studio?.active||studio?.archiving||mobileDownloads?.active||diagnostics.activeExports||workspace.active||layerProjects.active||imageImports.active);
   const loginBlocksExecution=()=>Boolean(login&&connections.view().selectedId==='official');
-  const runtimeBusy=()=>workBusy()||Boolean(clientPlatform==='android'&&loginBlocksExecution()&&Date.now()-loginStartedAt<15*60*1000);
-  const connectionBusy=()=>Boolean(workBusy()||managedJobs.size||creative.running.size||agents.active.size||isClosing);
+  const runtimeBusy=()=>Boolean(comfyRuntime.operation)||workBusy()||Boolean(clientPlatform==='android'&&loginBlocksExecution()&&Date.now()-loginStartedAt<15*60*1000);
+  const connectionBusy=()=>Boolean(comfyRuntime.operation||workBusy()||managedJobs.size||creative.running.size||agents.active.size||isClosing);
   const platform=suppliedPlatform||new PlatformBrowser(directory);
   const creative=new CreativeService({workflows,bridge,platform,acquire:id=>{if(active||activePackage||critiqueActive||studio?.active||studio?.archiving)return false;active='creative-'+id;return true;},release:id=>{if(active==='creative-'+id)active=null;}});
   const jobWrites=new Map();
@@ -165,6 +175,16 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
   const doneJobStep=async(job,state,artifacts,message,runId=job.runId)=>{const step=job.workflowStep,token=job.workflowToken;if(job.runId!==runId)throw new Error('这次执行已过期。');await workflows.complete(job.workflowId,step,token,{state,artifacts,message});if(job.runId!==runId)throw new Error('这次执行已过期。');job.workflowToken=null;await persist(job);};
   const checkedTargetMask=async(input,bytes)=>{const decoded=decodeImage(input.targetMask);if(decoded.extension!=='png')throw Error('范围需要PNG格式。');if(input.targetSourceSignature&&input.targetSourceSignature!==await pictureSignature(bytes))throw Error('范围来自另一张图片，请重新分析。');return normalizedTargetMask(decoded.bytes,await orientedDimensions(bytes));};
   const targetControl=async(job,bytes,snapshot,composition=false)=>{const w=await workflows.get(job.workflowId),source=w.steps[0].output,task=composition?job.task:source?.options?.task,manual=composition&&job.targetMaskOverride?job.compositionTargetMaskAsset:source?.targetMaskAsset;if(manual)return {found:true,origin:'manual',maskAsset:manual,sourceRetention:task?.sourceRetention??0,version:TARGET_POLICY_VERSION};if(!task?.autoTarget||!TARGET_POLICIES[job.operation])return null;if(composition&&snapshot?.fallback==='manual-selection'&&job.selection)return {...snapshot,sourceRetention:task.sourceRetention};if(snapshot?.maskAsset&&snapshot.origin!=='manual'&&snapshot.version===TARGET_POLICY_VERSION)return {...snapshot,sourceRetention:task.sourceRetention};let result;try{result=await(suppliedTargetAnalyzer?suppliedTargetAnalyzer(bytes,job):targetVision.analyze(bytes,{operation:job.operation,areas:job.areas,portrait:job.portrait}));}catch(error){if(!job.selection)throw error;return {found:false,fallback:'manual-selection',note:error.message};}if(!composition&&result.integrity?.requiresReview){if(job.selection)return {found:false,fallback:'manual-selection',note:result.integrity.note,integrity:result.integrity};throw Error('自动人物范围可能不完整，请先预览并手绘修正可编辑范围，或框选明确区域后再生成。');}if(!result.found){if(job.selection)return {...result,mask:undefined,fallback:'manual-selection'};throw Error('未可靠识别要修改的部位，请手动框选，或关闭自动部位保护。');}const asset=await workflows.putAsset(job.workflowId,result.mask,'image/png');return {...result,mask:undefined,maskAsset:asset.id,sourceRetention:task.sourceRetention};};
+  const faceReview=async(job,stage,inputs,extra={})=>{
+    if(job.executionPolicy?.mode!=='hybrid-face')return null;
+    job.message=stage==='analysis'?'正在本地分析脸部输入，尚未提交云端生成…':'正在本地验证'+(stage==='raw'?'云端原始回图':'候选合成与原像素局部')+'…';await persist(job);
+    const runId=job.runId,receipt=await localFaceReview.run(stage,inputs,{config:job.localReviewConfig,paintLevel:job.paintLevel,prompt:job.prompt,cancelled:()=>job.cancelled||isClosing||job.runId!==runId});
+    if(job.runId!==runId||job.cancelled||isClosing)throw Error('本次本地检查已停止。');
+    job.faceReview||={};job.faceReview[stage]=receipt;await persist(job);
+    await workflows.mutate(job.workflowId,w=>{const node=w.steps.find(n=>n.id===job.workflowStep);if(node.token!==job.workflowToken)throw Error('检查所属步骤已变化。');node.output={...(node.output||{}),...extra,faceReview:structuredClone(job.faceReview)};node.attempts.at(-1).output=node.output;return {};});
+    if(!receipt.result.accepted)throw Object.assign(Error('本地'+(stage==='analysis'?'输入分析':'回传验收')+'未通过：'+receipt.result.summary+' 已暂停，原图和回图保留；不会再次出图。'),{code:'LOCAL_FACE_REVIEW',status:409});
+    return receipt;
+  };
   const composeOutput=async(job,bytes,runId)=>{
     if(job.runId!==runId)throw new Error('这次执行已过期。');
     await startJobStep(job,'compose',runId);
@@ -173,6 +193,10 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
     if(!prepared?.sourceAsset)throw new Error('原图检查点缺失，请从裁片步骤继续。');
     const source=await workflows.asset(job.workflowId,prepared.sourceAsset),original=await readFile(source.file);
     if(job.runId!==runId)throw new Error('这次执行已过期。');
+    if(job.executionPolicy?.mode==='hybrid-face'){
+      const crop=await workflows.asset(job.workflowId,prepared.inputAsset);
+      await faceReview(job,'raw',[{role:'原输入裁片',bytes:await readFile(crop.file),assetId:prepared.inputAsset},{role:'云端原始回图',bytes}]);
+    }
     job.composition=null;const localReport={},maskReport={};
     const contour=contourBlendEnabled(job.operation,job.task);if(contour)localReport.contourBlend=CONTOUR_BLEND_VERSION;
     let output=await composeImage(bytes,original,prepared.region||null,{report:localReport,matchBoundary:!contour&&job.operation!=='iris-color'});
@@ -189,11 +213,18 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
     if(job.operation==='detail-upscale')output=await upscaleOutput(output,job.task);
     const asset=await workflows.putAsset(job.workflowId,output,'image/png',{derivedImage:true});
     if(job.runId!==runId)throw new Error('这次执行已过期。');
+    if(job.executionPolicy?.mode==='hybrid-face'){
+      if(localReport.needsReview||maskReport.needsReview)throw Object.assign(Error('候选合成的几何或保护区需要复核，已暂停；原始回图保留。'),{code:'LOCAL_FACE_REVIEW'});
+      const crop=await workflows.asset(job.workflowId,prepared.inputAsset),region=prepared.region;
+      const inspect=region?await sharp(output).extract({left:region.edit.left,top:region.edit.top,width:region.edit.width,height:region.edit.height}).png().toBuffer():output;
+      const focus=region||{left:0,top:0,width:job.imageWidth,height:job.imageHeight},patch={left:focus.left+Math.max(0,Math.floor((focus.width-512)/2)),top:focus.top+Math.max(0,Math.floor((focus.height-512)/2)),width:Math.min(512,focus.width),height:Math.min(512,focus.height)};const nativeBefore=await sharp(original).extract(patch).png().toBuffer(),nativeAfter=await sharp(output).extract(patch).png().toBuffer();
+      await faceReview(job,'composed',[{role:'完整操作输入',bytes:original,assetId:prepared.sourceAsset},{role:'候选完整合成',bytes:output,assetId:asset.id},{role:'原输入裁片',bytes:await readFile(crop.file),assetId:prepared.inputAsset},{role:'候选合成对应裁片',bytes:inspect},{role:'操作输入原像素局部',bytes:nativeBefore},{role:'候选成片对应原像素局部',bytes:nativeAfter}],{candidateAsset:asset.id});
+    }
     const filename=`result-${runId}.png`;await writeFile(path.join(job.directory,filename),output);
     if(job.runId!==runId)throw new Error('这次执行已过期。');job.output=filename;
     job.composition={method:localReport.method||maskReport.method||'custom-compositor',stages:[{scope:'selection',...localReport},...(effectiveMask?[{scope:'protection',...maskReport}]:[])],needsReview:Boolean(localReport.needsReview||maskReport.needsReview)};
     const generation=workflow.steps.find(n=>n.id==='generate')?.output;
-    await doneJobStep(job,{imageAsset:asset.id,jobId:job.id,task:job.task,composition:job.composition,account:accountSnapshot(generation?.account),maskAsset:effectiveMask||null,model:generation?.model||null,resolvedModel:generation?.resolvedModel||null},[{id:asset.id,label:'完整精修成品',type:'image'}],'合成完成，完整图片已保存',runId);
+    await doneJobStep(job,{faceReview:job.faceReview||null,imageAsset:asset.id,jobId:job.id,task:job.task,composition:job.composition,account:accountSnapshot(generation?.account),maskAsset:effectiveMask||null,model:generation?.model||null,resolvedModel:generation?.resolvedModel||null},[{id:asset.id,label:'完整精修成品',type:'image'}],'合成完成，完整图片已保存',runId);
   };
   const generateJob=async(job)=>{if(isClosing||job.cancelled)throw new Error('网站正在停止，本轮可从当前步骤继续。');
     await startJobStep(job,'generate');
@@ -201,26 +232,42 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
     bridge.capture(job);
     job.onModelSelected=async()=>{await persist(job);};
     const runId=job.runId;job.status='generating';job.threadId=null;job.turnId=null;job.saving=null;job.message='正在连接 ChatGPT 图片服务…';await persist(job);
-    job.generationWatchdog?.stop();job.generationWatchdog=generationWatchdog(job,reason=>{if(job.runId!==runId||!isRunning(job))return;bridge.cancel(job).catch(()=>{});finish(job,'error',reason==='maximum'?'本次生成已达到30分钟等待上限，尚未保存出图。请核对已有请求；不会自动重新生成。':'本次生成连续12分钟没有新的处理进展，已停止等待。请核对网络与已有请求；不会自动重新生成。',runId).catch(()=>{});});
+    job.generationWatchdog?.stop();job.generationWatchdog=generationWatchdog(job,reason=>{if(job.runId!==runId||!isRunning(job))return;cancelImageJob(job).catch(()=>{});finish(job,'error',reason==='maximum'?'本次生成已达到30分钟等待上限，尚未保存出图。请核对已有请求；不会自动重新生成。':'本次生成连续12分钟没有新的处理进展，已停止等待。请核对网络与已有请求；不会自动重新生成。',runId).catch(()=>{});});
 
     const workflow=await workflows.get(job.workflowId),prepared=workflow.steps.find(n=>n.id==='prepare')?.output;
     if(!prepared?.sourceAsset||!prepared.inputAsset)throw new Error('编辑输入检查点缺失，请从裁片步骤继续。');
     const runDirectory=path.join(job.directory,'runs',runId);await mkdir(runDirectory,{recursive:true});
     const source=await workflows.asset(job.workflowId,prepared.sourceAsset),input=await workflows.asset(job.workflowId,prepared.inputAsset);
+    if(isPainting(job)){
+      const referenceIds=[...(workflow.steps[0].output.referenceAssets||[]),...(workflow.steps[0].output.featureReferences||[]).map(r=>r.assetId)],referenceShapes=await Promise.all(referenceIds.map(id=>workflows.asset(job.workflowId,id))),paintPixels=Math.max(input.width*input.height,job.region?source.width*source.height:0,...referenceShapes.map(a=>a.width*a.height));
+      if(!job.paintRoute&&['cloud','hybrid-face'].includes(job.executionPolicy?.mode))job.paintRoute={version:'local-paint-route-v1',effective:'cloud',reasonCode:'cloud-selected',reason:'新任务已固定为云端生成。'};
+      if(!job.paintRoute){const node=workflow.steps.find(s=>s.id==='generate');job.paintRoute=node.attempts.length>1?{version:'local-paint-route-v1',effective:'cloud',reasonCode:'legacy-request',reason:'旧任务保持原云端执行路径。'}:(await localPaint.detect({probeHardware:false,operation:job.operation,style:job.style,pixels:paintPixels,context:!!job.region,references:(workflow.steps[0].output.referenceAssets||[]).length+(workflow.steps[0].output.featureReferences||[]).length})).route;}
+      if(['cloud','hybrid-face'].includes(job.executionPolicy?.mode))job.paintRoute={version:'local-paint-route-v1',effective:'cloud',reasonCode:'cloud-selected',reason:'新任务已固定为云端生成。'};
+      if(job.executionPolicy?.mode==='local'&&job.paintRoute.effective!=='local')throw policyError('本地模型或资源无法处理实际输入，已暂停；不会转云端生成。');
+      await persist(job);await workflows.mutate(job.workflowId,w=>{const node=w.steps.find(s=>s.id==='generate');if(node.token!==job.workflowToken)throw Error('生成步骤已变化。');node.output={...(node.output||{}),paintRoute:job.paintRoute};node.attempts.at(-1).output=node.output;return {};});
+      await diagnostics.record({event:'paint.route',workflowId:job.workflowId,jobId:job.id,step:'generate',data:{provider:job.paintRoute.effective,reasonCode:job.paintRoute.reasonCode,dedicatedBytes:job.paintRoute.gpu?.freeBytes}});
+    }
     const sourcePath=path.join(runDirectory,'source.png'),editPath=path.join(runDirectory,'input.png');
     const transportOptions=connectionView().imageProtocol==='qwen-images'?{maxBytes:9000000}:{},sourceTransport={},editTransport={};
     const transportSource=await imageGenerationInput(await readFile(source.file),{...transportOptions,report:sourceTransport}),transportInput=await imageGenerationInput(await readFile(input.file),{...transportOptions,report:editTransport});
     await writeFile(sourcePath,transportSource);await writeFile(editPath,transportInput);
     const sentInputAsset=await workflows.putAsset(job.workflowId,transportInput,'image/png'),sentSourceAsset=job.region?await workflows.putAsset(job.workflowId,transportSource,'image/png'):null;
     if(job.runId!==runId)throw new Error('这次执行已过期。');
-    const sentInputs=[{assetId:sentInputAsset.id,originalAssetId:prepared.inputAsset,role:'edit-target',title:'图1实际编辑输入',transport:editTransport}];if(job.region)sentInputs.push({assetId:sentSourceAsset.id,originalAssetId:prepared.sourceAsset,role:'full-context',title:'完整上下文原图',transport:sourceTransport});const identityPaths=[];for(const [i,id]of (workflow.steps[0].output.referenceAssets||[]).entries()){const asset=await workflows.asset(job.workflowId,id),file=path.join(runDirectory,'identity-'+i+'.png');const transportReport={},bytes=await imageGenerationInput((await prepareEditImage(await readFile(asset.file),null)).source,{...transportOptions,report:transportReport});await writeFile(file,bytes);sentInputs.push({assetId:(await workflows.putAsset(job.workflowId,bytes,'image/png')).id,role:'identity',title:'身份参考',transport:transportReport});identityPaths.push(file);}const identityHint=identityPaths.length?'\n附加原始图片／人设参考只用于保留人物身份、服装与配饰，不照搬其中的旧背景、旧调色或旧构图。当前图1成品是编辑目标。':'';const featurePaths=[],roles=[];for(const [i,ref]of (workflow.steps[0].output.featureReferences||[]).entries()){const asset=await workflows.asset(job.workflowId,ref.assetId),file=path.join(runDirectory,'feature-reference-'+i+'.png');const transportReport={},transport=await imageGenerationInput(await readFile(asset.file),{...transportOptions,report:transportReport});await writeFile(file,transport);featurePaths.push(file);sentInputs.push({assetId:(await workflows.putAsset(job.workflowId,transport,transport[0]===137?'image/png':asset.type)).id,originalAssetId:ref.assetId,role:ref.role,title:ref.title,transport:transportReport});roles.push('图'+(2+(job.region?1:0)+identityPaths.length+i)+'：功能参考 '+ref.role+' · '+ref.title+'；只借用本功能需要的特征，不替换目标人物身份。');}job.sentInputs=sentInputs.map((r,index)=>({...r,index:index+1}));if(job.region)await diagnostics.record({event:'image.geometry',workflowId:job.workflowId,jobId:job.id,step:'generate',data:{role:'send',sourceWidth:sourceTransport.sourceWidth,sourceHeight:sourceTransport.sourceHeight,cropLeft:job.region.left,cropTop:job.region.top,cropWidth:job.region.width,cropHeight:job.region.height,contextLeft:job.region.edit.left,contextTop:job.region.edit.top,contextWidth:job.region.edit.width,contextHeight:job.region.edit.height,sentWidth:editTransport.width,sentHeight:editTransport.height}});job.actualPrompt=(prepared.compiledPrompt||paintingPrompt(job))+identityHint+'\n'+roles.join('\n')+(sentInputs.some(r=>['style','result-guide'].includes(r.role))?'\n'+referenceGuideInstruction(job.style,{custom:job.promptMode==='custom'}):'');if(job.region)job.actualPrompt+='\n局部坐标约束 crop-geometry-v1：图1实际发送尺寸 '+editTransport.width+'×'+editTransport.height+' 像素。只返回图1的完整取景，可等比例调整输出尺寸，不得放大人物重新取景、改姿态或将图2全图当作图1裁片；必须保留上下左右上下文边界与人物在裁片内的相对位置。';job.promptVersion=prepared.promptVersion||PROMPT_VERSION;await persist(job);bridge.begin(job,job.actualPrompt,editPath,job.region?sourcePath:null,[...identityPaths,...featurePaths]).catch(error=>finish(job,'error',friendlyError(error.message),runId,error)).catch(()=>{});
+    const sentInputs=[{assetId:sentInputAsset.id,originalAssetId:prepared.inputAsset,role:'edit-target',title:'图1实际编辑输入',transport:editTransport}];if(job.region)sentInputs.push({assetId:sentSourceAsset.id,originalAssetId:prepared.sourceAsset,role:'full-context',title:'完整上下文原图',transport:sourceTransport});const identityPaths=[];for(const [i,id]of (workflow.steps[0].output.referenceAssets||[]).entries()){const asset=await workflows.asset(job.workflowId,id),file=path.join(runDirectory,'identity-'+i+'.png');const transportReport={},bytes=await imageGenerationInput((await prepareEditImage(await readFile(asset.file),null)).source,{...transportOptions,report:transportReport});await writeFile(file,bytes);sentInputs.push({assetId:(await workflows.putAsset(job.workflowId,bytes,'image/png')).id,role:'identity',title:'身份参考',transport:transportReport});identityPaths.push(file);}const identityHint=identityPaths.length?'\n附加原始图片／人设参考只用于保留人物身份、服装与配饰，不照搬其中的旧背景、旧调色或旧构图。当前图1成品是编辑目标。':'';const featurePaths=[],roles=[];for(const [i,ref]of (workflow.steps[0].output.featureReferences||[]).entries()){const asset=await workflows.asset(job.workflowId,ref.assetId),file=path.join(runDirectory,'feature-reference-'+i+'.png');const transportReport={},transport=await imageGenerationInput(await readFile(asset.file),{...transportOptions,report:transportReport});await writeFile(file,transport);featurePaths.push(file);sentInputs.push({assetId:(await workflows.putAsset(job.workflowId,transport,transport[0]===137?'image/png':asset.type)).id,originalAssetId:ref.assetId,role:ref.role,title:ref.title,transport:transportReport});roles.push('图'+(2+(job.region?1:0)+identityPaths.length+i)+'：功能参考 '+ref.role+' · '+ref.title+'；只借用本功能需要的特征，不替换目标人物身份。');}job.sentInputs=sentInputs.map((r,index)=>({...r,index:index+1}));if(job.region)await diagnostics.record({event:'image.geometry',workflowId:job.workflowId,jobId:job.id,step:'generate',data:{role:'send',sourceWidth:sourceTransport.sourceWidth,sourceHeight:sourceTransport.sourceHeight,cropLeft:job.region.left,cropTop:job.region.top,cropWidth:job.region.width,cropHeight:job.region.height,contextLeft:job.region.edit.left,contextTop:job.region.edit.top,contextWidth:job.region.edit.width,contextHeight:job.region.edit.height,sentWidth:editTransport.width,sentHeight:editTransport.height}});job.actualPrompt=(prepared.compiledPrompt||paintingPrompt(job))+identityHint+'\n'+roles.join('\n')+(sentInputs.some(r=>['style','result-guide'].includes(r.role))?'\n'+referenceGuideInstruction(job.style,{custom:job.promptMode==='custom'}):'');if(job.region)job.actualPrompt+='\n局部坐标约束 crop-geometry-v1：图1实际发送尺寸 '+editTransport.width+'×'+editTransport.height+' 像素。只返回图1的完整取景，可等比例调整输出尺寸，不得放大人物重新取景、改姿态或将图2全图当作图1裁片；必须保留上下左右上下文边界与人物在裁片内的相对位置。';job.promptVersion=prepared.promptVersion||PROMPT_VERSION;await persist(job);
+    if(job.paintRoute?.effective==='local'){
+      if(job.runId!==runId||job.cancelled||!isRunning(job))return;job.threadId='local-paint-'+job.id;job.turnId=runId;job.requestedImageModel=job.paintRoute.profileId;job.resolvedImageModel=null;job.message='正在使用本地厚涂模型…';job.generationWatchdog?.imageStarted();await persist(job);
+      const record=async()=>{await persist(job);await workflows.mutate(job.workflowId,w=>{const node=w.steps.find(s=>s.id==='generate');if(node.token!==job.workflowToken)throw Error('本地任务所属尝试已变化。');node.output={...(node.output||{}),paintRoute:job.paintRoute,paintSubmission:job.paintSubmission||null};node.attempts.at(-1).output=node.output;return {};});};
+      try{const bytes=await localPaint.generate(job,job.actualPrompt,editPath,job.region?sourcePath:null,[...identityPaths,...featurePaths],record);if(job.runId!==runId||!isRunning(job)||job.cancelled)return;await storeOutput(job,{status:'completed',result:bytes.toString('base64')});await finish(job,'done','本地厚涂已完成并合回原图。',runId);}catch(error){await finish(job,job.cancelled?'cancelled':'error',error.message+' 原请求保留，不会自动转云端再次出图。',runId,error);}return;
+    }
+    bridge.begin(job,job.actualPrompt,editPath,job.region?sourcePath:null,[...identityPaths,...featurePaths]).catch(error=>finish(job,'error',friendlyError(error.message),runId,error)).catch(()=>{});
   };
   const prepareJob=async(job,bytes)=>{
     await startJobStep(job,'prepare');let prepared=await prepareEditImage(bytes,job.selection,isBellyOperation(job.operation)?bellyRegionOptions(job.belly):undefined);const preservedSource=prepared.source;let expansion=null;if(job.operation==='outpaint'){expansion=await expandedCanvas(prepared.source,job.task);const mask=await workflows.putAsset(job.workflowId,expansion.mask,'image/png');prepared={source:expansion.bytes,width:expansion.layout.width,height:expansion.layout.height,editImage:null,region:null};expansion={...expansion.layout,maskAsset:mask.id};}job.region=prepared.region;job.imageWidth=prepared.width;job.imageHeight=prepared.height;if(job.maskAsset){const mask=await workflows.asset(job.workflowId,job.maskAsset);if(Math.abs(mask.width/mask.height-prepared.width/prepared.height)>.025)throw new Error('人物蒙版与本轮图片比例不符，请上传对应蒙版。');const stats=await (await import('sharp')).default(mask.file).flatten({background:'#000000'}).greyscale().stats();if(stats.channels[0].max===0)throw new Error('人物蒙版没有选中可编辑区域，请先修正。');}
     const autoTarget=await targetControl(job,prepared.source,null);if(autoTarget?.maskAsset)job.targetMaskAsset=autoTarget.maskAsset;
     await writeFile(path.join(job.directory,'source.png'),preservedSource);if(prepared.editImage)await writeFile(path.join(job.directory,'input.png'),prepared.editImage);
     const source=await workflows.putAsset(job.workflowId,prepared.source,'image/png'),edit=prepared.editImage?await workflows.putAsset(job.workflowId,prepared.editImage,'image/png'):source;
-    await doneJobStep(job,{sourceAsset:source.id,inputAsset:edit.id,region:prepared.region,width:prepared.width,height:prepared.height,expansion,autoTarget,promptVersion:PRESETS.find(t=>t.id===job.operation)?.promptRevision||PROMPT_VERSION,compiledPrompt:paintingPrompt({...job,expansion})},[{id:source.id,label:'标准化完整原图',type:'image'},...(prepared.editImage?[{id:edit.id,label:'发送给模型的局部裁片',type:'image'}]:[])],'编辑输入已保存');
+    await faceReview(job,'analysis',[{role:'完整操作输入',bytes:prepared.source,assetId:source.id},{role:'用户框选裁片',bytes:prepared.editImage||prepared.source,assetId:edit.id}],{sourceAsset:source.id,inputAsset:edit.id});
+    await doneJobStep(job,{faceReview:job.faceReview||null,sourceAsset:source.id,inputAsset:edit.id,region:prepared.region,width:prepared.width,height:prepared.height,expansion,autoTarget,promptVersion:PRESETS.find(t=>t.id===job.operation)?.promptRevision||PROMPT_VERSION,compiledPrompt:paintingPrompt({...job,expansion})},[{id:source.id,label:'标准化完整原图',type:'image'},...(prepared.editImage?[{id:edit.id,label:'发送给模型的局部裁片',type:'image'}]:[])],'编辑输入已保存');
   };
 
   const storeOutput = async (job, item) => {
@@ -240,7 +287,7 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
     if(job.runId!==runId)throw new Error('这次执行已过期。');
     const rawMime=({png:'image/png',jpeg:'image/jpeg',webp:'image/webp'})[(await sharp(bytes).metadata()).format];if(!rawMime)throw Error('图片服务未返回可保存的 PNG、JPEG 或 WebP。');
     const raw=await workflows.putAsset(job.workflowId,bytes,rawMime);if(job.runId!==runId)throw new Error('这次执行已过期。');job.rawAsset=raw.id;
-    await doneJobStep(job,{rawAsset:raw.id,generationRunId:runId,geometryPolicy:job.region?'crop-geometry-v1':null,requestedImageSize:job.requestedImageSize||null,requestedImageModel:job.requestedImageModel||null,resolvedImageModel:job.resolvedImageModel||null,reportedImageEngine:typeof item.model==='string'?item.model:null,sentInputs:job.sentInputs||null,account:accountSnapshot(job.account),appVersion:APP_VERSION,promptVersion:job.promptVersion||PROMPT_VERSION,compiledPrompt:job.actualPrompt||paintingPrompt(job),model:job.model||null,resolvedModel:job.resolvedModel||null},[{id:raw.id,label:'AI返回的原始出图（合成前）',type:'image'}],'原始生成图已保存，后续合成无需再次生成',runId);
+    await doneJobStep(job,{rawAsset:raw.id,generationRunId:runId,paintRoute:job.paintRoute||null,paintSubmission:job.paintSubmission||null,renderAccount:job.paintRoute?.effective==='local'?null:accountSnapshot(job.account),geometryPolicy:job.region?'crop-geometry-v1':null,requestedImageSize:job.requestedImageSize||null,requestedImageModel:job.requestedImageModel||null,resolvedImageModel:job.resolvedImageModel||null,reportedImageEngine:typeof item.model==='string'?item.model:null,sentInputs:job.sentInputs||null,account:accountSnapshot(job.account),appVersion:APP_VERSION,promptVersion:job.promptVersion||PROMPT_VERSION,compiledPrompt:job.actualPrompt||paintingPrompt(job),model:job.model||null,resolvedModel:job.resolvedModel||null},[{id:raw.id,label:'AI返回的原始出图（合成前）',type:'image'}],'原始生成图已保存，后续合成无需再次生成',runId);
     await composeOutput(job,bytes,runId);
   };
 
@@ -278,7 +325,7 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
     }
   });
   bridge.on('disconnected', () => {
-    for(const job of jobs.values())if(isRunning(job)&&!job.localComposition&&(job.threadId||job.workflowStep==='generate')){const runId=job.runId;Promise.resolve(job.saving).then(()=>finish(job,job.output?'done':'error',job.output?'原始出图与合成已保存；图片服务随后断开。':'本机图片服务已断开，请核对已保存步骤后恢复。',runId)).catch(error=>finish(job,'error',friendlyError(error.message),runId,error)).catch(()=>{});}
+    for(const job of jobs.values())if(isRunning(job)&&job.paintRoute?.effective!=='local'&&!job.localComposition&&(job.threadId||job.workflowStep==='generate')){const runId=job.runId;Promise.resolve(job.saving).then(()=>finish(job,job.output?'done':'error',job.output?'原始出图与合成已保存；图片服务随后断开。':'本机图片服务已断开，请核对已保存步骤后恢复。',runId)).catch(error=>finish(job,'error',friendlyError(error.message),runId,error)).catch(()=>{});}
     login = null;
   });
 
@@ -294,24 +341,33 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
   const findRequest=requestKey=>[...jobs.values()].find(job=>job.requestKey===requestKey);
   const startRetouch=async(input,{requestKey=null,pipelineParentId=null,expectedAccount=null,managed=false,isCancelled=null}={})=>{
     if(requestKey){if(!/^[a-f0-9]{64}$/.test(requestKey))throw Error('流程请求标识无效。');const existing=findRequest(requestKey);if(existing)return publicJob(existing);}
+    if(comfyRuntime.operation)throw policyError('本地组件正在安装或启动，请等待完成。');
     if(isCancelled?.())throw Object.assign(Error('Agent已取消，未创建新的图片请求。'),{status:409});
     if(active||activePackage||critiqueActive||managed&&(!studio?.active||managedJobs.size>=2)||!managed&&(managedJobs.size||studio?.active||studio?.archiving))throw Object.assign(Error('工作台已有任务，请先暂停或等待完成。'),{status:409});
     const reservation=Symbol('managed-image');if(managed)managedJobs.add(reservation);else active='reserved';let job;try{
+          const inheritedExecution=managed&&pipelineParentId?(await workflows.get(pipelineParentId)).execution:null;
+          const executionPolicy=managed?(inheritedExecution?.policy||{version:1,mode:'legacy'}):executionSettings.snapshot();
           const options = normalizeEditOptions(input),tool=PRESETS.find(p=>p.id===options.operation),references=referenceInputs(input.references);if(tool.output==='outpaint'&&input.protectionMask)throw Error('扩图使用原图全区域保护，不需要额外人物蒙版。');if(tool.referenceRole&&references.some(r=>!['any','style','result-guide',tool.referenceRole].includes(r.role)))throw Error('参考图角色与当前功能不一致，请重新选择。');if(tool.referenceRole&&!references.some(r=>r.role==='any'||r.role===tool.referenceRole))throw Error('此功能需要参考图，请先添加1–5张功能参考图。');if(tool.needsTarget&&!options.selection&&!options.task.target.trim())throw Error('请指定要转换的部位，或先框选编辑区域。');
           if(isSceneOperation(options.operation)&&!options.scene.protectSubject&&input.protectionMask)throw Error('关闭主体像素保护时请不要提交保护蒙版。');
           if(isSceneOperation(options.operation)&&options.scene.protectSubject&&!input.protectionMask)throw Error('请先分析主体保护或上传蒙版，也可关闭像素保护后按AI语义清理。');
           if(options.operation==='remove-people'&&options.scene.people==='selection'&&!options.selection)throw Error('请先画出需要清除路人的编辑选区。');
           if (options.parentId && !jobs.has(options.parentId)) throw new Error('上一版作品不存在，请重新打开作品。');
+          let localReviewConfig=null;if(executionPolicy.mode==='hybrid-face'){
+            if(options.operation!=='face'||!['cos','anime'].includes(options.style)||!options.selection)throw policyError('混合协作试点仅支持明确框选的COS／二次元脸部厚涂。');
+            localReviewConfig=inheritedExecution?.localReviewConfig||localFaceReview.snapshot();await localFaceReview.probe(localReviewConfig);
+          }
+          if(executionPolicy.mode==='local'&&!isPainting(options))throw policyError('此功能尚未接通本地生成，请选择旧模式或云端生成；未提交AI请求。');
+          if(executionPolicy.mode==='local'){const detected=await localPaint.detect({operation:options.operation,style:options.style,context:!!options.selection,references:references.length});if(detected.route.effective!=='local')throw policyError('本地生成不可用：'+detected.route.reason+' 本地模式不会上传生成素材。');}
           const prompt = paintingPrompt(options);
           const resolved=await resolvePicture(input,{jobs,workflows}),image={bytes:resolved.bytes};if(options.operation==='detail-upscale'){const m=await orientedDimensions(image.bytes);if(options.task.longEdge**2*Math.min(m.width,m.height)/Math.max(m.width,m.height)>40000000)throw Error('此比例放大后超过4000万像素，请选择较小输出尺寸。');}if(resolved.parentJobId)options.parentId=resolved.parentJobId;
           const account=await bridge.account();if (!account) throw Object.assign(Error('请先使用 ChatGPT 账号登录。'),{status:401});
-          const capability=connectionView().kind==='official'?officialImageCapability(account):null,imageRuntime=capability?.ready===false?capability:bridge.imageRuntimeStatus?.();if(imageRuntime?.ready===false)throw Object.assign(Error(imageRuntime.message),{status:409,code:imageRuntime.reasonCode});
+          const capability=connectionView().kind==='official'?officialImageCapability(account):null,imageRuntime=capability?.ready===false?capability:bridge.imageRuntimeStatus?.();if(imageRuntime?.ready===false&&!(!['cloud','hybrid-face'].includes(executionPolicy.mode)&&isPainting(options)&&(await localPaint.detect({probeHardware:false,operation:options.operation,style:options.style,context:!!options.selection,references:references.length})).route.effective==='local'))throw Object.assign(Error(imageRuntime.message),{status:409,code:imageRuntime.reasonCode});
           if(isCancelled?.())throw Object.assign(Error('Agent已取消，未创建新的图片请求。'),{status:409});
           assertClientConnection(input);const owner={account:expectedAccount};bridge.capture(owner);
           const id = randomUUID();
           const workflow=await workflows.create({kind:'retouch',name:PRESETS.find(p=>p.id===options.operation)?.name||'人物精修',jobId:id,parentId:resolved.parentWorkflowId});if(resolved.sourceOrigin)await workflows.mutate(workflow.id,w=>{w.sourceOrigin=resolved.sourceOrigin;return {};});
           if(pipelineParentId)await workflows.mutate(workflow.id,w=>{w.pipelineParentId=pipelineParentId;return {};});
-          job = { id,requestKey,pipelineParentId,account:owner.account, directory: path.join(jobsDirectory, id), extension: 'png', output: null,
+          job = { id,executionPolicy,localReviewConfig,requestKey,pipelineParentId,account:owner.account, directory: path.join(jobsDirectory, id), extension: 'png', output: null,
             created: Date.now(), status: 'preparing', message: '正在准备原图…', prompt: input.prompt,
             ...options,promptVersion:tool.promptRevision||PROMPT_VERSION,workflowId:workflow.id,runId:randomUUID(),region:null,sourceWorkflowId:resolved.parentWorkflowId,sourceAsset:resolved.sourceAsset,sourceStep:resolved.sourceStep,round:options.parentId?(jobs.get(options.parentId)?.round||1)+1:1,portraitAuditId:input.portraitAuditId||null };
           await mkdir(job.directory);
@@ -319,7 +375,7 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
           await startJobStep(job,'source');
           const featureReferences=[];for(const ref of references){const normalized=await prepareEditImage(ref.bytes,null),asset=await workflows.putAsset(workflow.id,normalized.source,'image/png');featureReferences.push({assetId:asset.id,title:ref.title,role:ref.role==='any'?(tool.referenceRole||'any'):ref.role});}
           job.featureReferences=featureReferences;const source=await workflows.putAsset(workflow.id,image.bytes,'image/png');let targetMaskAsset=null;if(input.targetMask){if(tool.fullFrame)throw Error('独立输出、扩图和放大不使用原位编辑蒙版。');targetMaskAsset=(await workflows.putAsset(workflow.id,await checkedTargetMask(input,image.bytes),'image/png')).id;job.targetMaskAsset=targetMaskAsset;}
-          let maskAsset=null;if(input.protectionMask){const mask=decodeImage(input.protectionMask);if(isSceneOperation(options.operation)&&mask.extension!=='png')throw Error('主体保护蒙版需要PNG格式。');const stored=await workflows.putAsset(workflow.id,mask.bytes,'image/png'),displayShape=isSceneOperation(options.operation)?await orientedDimensions(image.bytes):source;if(isSceneOperation(options.operation)&&Math.abs(stored.width/stored.height-displayShape.width/displayShape.height)>.025)throw Error('主体保护蒙版与原图长宽比不一致，请重新分析。');maskAsset=stored.id;}job.maskAsset=maskAsset;const referenceAssets=[];for(const ref of resolved.identity){const asset=await workflows.asset(ref.workflowId,ref.assetId);referenceAssets.push((await workflows.putAsset(workflow.id,await readFile(asset.file),'image/png')).id);}if(input.portraitAuditId){const audit=await workflows.get(input.portraitAuditId);if(audit.kind!=='portrait-audit')throw new Error('人物检查记录无效。');const audited=await workflows.asset(audit.id,audit.steps[0].output.imageAsset);if((audit.steps[0].output.pixelSignature||await pictureSignature(await readFile(audited.file)))!==await pictureSignature(image.bytes))throw new Error('这份检查针对其他图片，请重新检查。');}await doneJobStep(job,{imageAsset:source.id,options,maskAsset,targetMaskAsset,referenceAssets,featureReferences,promptVersion:tool.promptRevision||PROMPT_VERSION,sourceWorkflowId:resolved.parentWorkflowId,sourceStep:resolved.sourceStep,sourceAsset:resolved.sourceAsset},[{id:source.id,label:'本轮实际人物成品输入',type:'image'},...(maskAsset?[{id:maskAsset,label:isSceneOperation(options.operation)?'主体保护蒙版：黑色保留、白色可修改':'本轮背景保护蒙版',type:'image'}]:[])],'原图、细化参数与保护蒙版已保存');
+          let maskAsset=null;if(input.protectionMask){const mask=decodeImage(input.protectionMask);if(isSceneOperation(options.operation)&&mask.extension!=='png')throw Error('主体保护蒙版需要PNG格式。');const stored=await workflows.putAsset(workflow.id,mask.bytes,'image/png'),displayShape=isSceneOperation(options.operation)?await orientedDimensions(image.bytes):source;if(isSceneOperation(options.operation)&&Math.abs(stored.width/stored.height-displayShape.width/displayShape.height)>.025)throw Error('主体保护蒙版与原图长宽比不一致，请重新分析。');maskAsset=stored.id;}job.maskAsset=maskAsset;const referenceAssets=[];for(const ref of resolved.identity){const asset=await workflows.asset(ref.workflowId,ref.assetId);referenceAssets.push((await workflows.putAsset(workflow.id,await readFile(asset.file),'image/png')).id);}if(input.portraitAuditId){const audit=await workflows.get(input.portraitAuditId);if(audit.kind!=='portrait-audit')throw new Error('人物检查记录无效。');const audited=await workflows.asset(audit.id,audit.steps[0].output.imageAsset);if((audit.steps[0].output.pixelSignature||await pictureSignature(await readFile(audited.file)))!==await pictureSignature(image.bytes))throw new Error('这份检查针对其他图片，请重新检查。');}await doneJobStep(job,{executionPolicy,imageAsset:source.id,options,maskAsset,targetMaskAsset,referenceAssets,featureReferences,promptVersion:tool.promptRevision||PROMPT_VERSION,sourceWorkflowId:resolved.parentWorkflowId,sourceStep:resolved.sourceStep,sourceAsset:resolved.sourceAsset},[{id:source.id,label:'本轮实际人物成品输入',type:'image'},...(maskAsset?[{id:maskAsset,label:isSceneOperation(options.operation)?'主体保护蒙版：黑色保留、白色可修改':'本轮背景保护蒙版',type:'image'}]:[])],'原图、细化参数与保护蒙版已保存');
           await prepareJob(job,image.bytes);if(isCancelled?.())job.cancelled=true;await generateJob(job);
 
       return publicJob(job);
@@ -336,11 +392,15 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
    render:{findRequest:key=>{const j=findRequest(key);return j?publicJob(j):null;},getJob:id=>jobs.has(id)?publicJob(jobs.get(id)):null,
     capacity:owner=>agents.owns(owner)&&studio.active?.projectId===owner.projectId&&!active&&!activePackage&&!critiqueActive&&managedJobs.size<2,
     start:async(owner,input,options)=>{if(!agents.owns(owner)||studio.active?.projectId!==owner.projectId||!studio.active.photoIds.includes(owner.photoId))throw Error('Agent执行授权已失效。');try{return await startRetouch(input,{...options,managed:true,isCancelled:()=>agents.cancelled(owner)});}catch(error){if(!findRequest(options.requestKey))error.submissionState='not-submitted';throw error;}},
-    cancel:async id=>{const job=jobs.get(id);if(isRunning(job)){job.cancelled=true;job.status='cancelling';await persist(job);await bridge.cancel(job);}}
+    cancel:async id=>{const job=jobs.get(id);if(isRunning(job)){job.cancelled=true;job.status='cancelling';await persist(job);await cancelImageJob(job);}}
    }});await agents.load();
   const canvasDrafts=new CanvasDrafts(directory,workflows);await canvasDrafts.load();
-  studio.adapter.cancelReviewed=async(id,pipelineId)=>{const job=jobs.get(id);if(!job||!isRunning(job)||job.pipelineParentId!==pipelineId||job.cancelSent)return;job.cancelled=true;if(job.turnId){job.cancelSent=true;try{await bridge.cancel(job);}catch(error){job.cancelSent=false;throw error;}if(isRunning(job)){job.status='cancelling';job.message='正在停止当前生成。';}}};
-  const deskRuns=new AiDeskRuns({studio,workflows,agents,subjectMask:agentMask});
+  studio.adapter.cancelReviewed=async(id,pipelineId)=>{const job=jobs.get(id);if(!job||!isRunning(job)||job.pipelineParentId!==pipelineId||job.cancelSent)return;job.cancelled=true;if(job.turnId){job.cancelSent=true;try{await cancelImageJob(job);}catch(error){job.cancelSent=false;throw error;}if(isRunning(job)){job.status='cancelling';job.message='正在停止当前生成。';}}};
+  const deskRuns=new AiDeskRuns({studio,workflows,agents,subjectMask:agentMask,preparePolicy:async input=>{
+    const policy=executionSettings.snapshot();if(policy.mode==='legacy')return {policy};
+    if(input.mode!=='semi'||input.operations?.length!==1||policy.mode==='hybrid-face'&&input.operations[0]!=='face')throw policyError('新模式试点仅开放单项半自动功能；其他自动编排请用旧模式。');
+    if(policy.mode==='hybrid-face'){const config=localFaceReview.snapshot();await localFaceReview.probe(config);return {policy,localReviewConfig:config};}return {policy};
+  }});
   studio.adapter.runAgent=({parentWorkflowId,stepId,inputAsset,...context})=>agents.runChild(parentWorkflowId,stepId,inputAsset,context);
 
   const updates=new SoftwareUpdates({root:ROOT,directory,cacheDirectory:suppliedBridge?path.join(directory,'.updates'):undefined,fetcher:updatesFetcher,
@@ -370,6 +430,18 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
       if(req.method==='POST'&&(studio.active||studio.archiving)&&!localCheckpoint&&!route.startsWith('/api/studio/')&&route!==downloadPrefix&&route!=='/api/shutdown'&&!route.startsWith('/api/updates/')&&route!=='/api/logs/export'&&route!=='/api/workspace/handoffs'&&!route.startsWith('/api/layers/')&&route!=='/api/layers/import'&&!/^\/api\/jobs\/[a-f0-9-]{36}\/cancel$/.test(route)&&!/^\/api\/retouch-agents\/[a-f0-9-]{36}\/(pause|cancel)$/.test(route))return json(res,409,{error:'照片流程正在运行，请先完成本步并暂停。'});
       if(updates.handoff&&route.startsWith('/api/')&&!route.startsWith('/api/updates/')&&!['/api/health','/api/shutdown'].includes(route))return json(res,409,{error:'网站即将重启安装更新，请等待完成后重新打开。'});
       if(route.startsWith('/api/')&&!route.startsWith('/api/updates/')&&!['/api/health','/api/shutdown'].includes(route)){pendingOperations++;trackedOperation=true;}
+      if(route==='/api/comfy-runtime'&&req.method==='GET')return json(res,200,await comfyRuntime.status());
+      if(route==='/api/comfy-runtime'&&req.method==='POST'){
+        if(connectionBusy())throw policyError('请先完成或暂停工作台任务，再操作本地组件。');const input=await body(req,4096);if(connectionBusy())throw policyError('工作台已开始任务，本地组件保持不变。');
+        let result;if(input.action==='install')result=await comfyRuntime.install();else if(input.action==='setup-online')result=await comfyRuntime.setupOnline();else if(input.action==='start')result=await comfyRuntime.start(input.mode||'auto');else if(input.action==='stop')result=await comfyRuntime.stop();else if(input.action==='probe')result=await comfyRuntime.runExclusive(()=>comfyRuntime.probe());else throw policyError('未知组件操作。');return json(res,200,result);
+      }
+      if(route==='/api/local-face-review'&&req.method==='GET')return json(res,200,await localFaceReview.status());
+      if(route==='/api/local-face-review'&&req.method==='POST'){if(connectionBusy())throw policyError('请先暂停或完成当前任务，再配置本地分析。');const value=await body(req,4096);if(connectionBusy())throw policyError('当前任务已开始，配置保持不变。');return json(res,200,{config:await localFaceReview.save(value)});}
+      if(route==='/api/execution-settings'&&req.method==='GET')return json(res,200,{settings:executionSettings.snapshot(),modes:EXECUTION_MODES,capabilities:capabilityRegistry(localPaint.view())});
+      if(route==='/api/execution-settings'&&req.method==='POST'){if(connectionBusy())throw policyError('请先完成或暂停当前任务，再保存运行方式。');const input=await body(req,4096);if(connectionBusy())throw policyError('当前任务已开始，运行方式保持不变。');return json(res,200,{settings:await executionSettings.save(input)});}
+      if(req.method==='POST'&&executionSettings.value.mode!=='legacy'&&gatedNewOperation(route))throw policyError('此自动编排或分析功能尚未接入新模式，请切回旧模式使用；没有提交AI请求。');
+      if(route==='/api/local-paint'&&req.method==='GET')return json(res,200,{...localPaint.view(),...await localPaint.detect({style:url.searchParams.get('style')||'cos',context:url.searchParams.get('context')==='1'})});
+      if(route==='/api/local-paint'&&req.method==='POST'){if(connectionBusy())return json(res,409,{error:'请先等待或暂停当前任务，再修改本地厚涂配置。'});const value=await body(req,600000);if(connectionBusy())return json(res,409,{error:'当前任务已开始，配置保持不变。'});return json(res,200,await localPaint.save(value));}
       if(route===downloadPrefix&&req.method==='POST'){
         const receipt=await mobileDownloads.create(req,{name:url.searchParams.get('name')||'导出文件',mime:url.searchParams.get('mime')||'application/octet-stream'});
         return json(res,201,{...receipt,downloadUrl:downloadPrefix+'/'+receipt.id});
@@ -467,7 +539,7 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
       }
       const studioDownload=/^\/api\/studio\/downloads\/([a-f0-9-]{36})$/.exec(route);
       if(studioDownload&&req.method==='GET'){const receipt=JSON.parse(await readFile(path.join(studio.directory,'exports',studioDownload[1]+'.json'),'utf8')),file=path.join(studio.directory,'exports',studioDownload[1]+(receipt.kind==='backup'?'.jsondata':'.zip'));res.writeHead(200,{'Content-Type':receipt.kind==='backup'?'application/json':'application/zip','Content-Disposition':`attachment; filename*=UTF-8''${encodeURIComponent(receipt.name)}`,'Content-Length':(await stat(file)).size});await pipeline(createReadStream(file),res);return;}
-      if (route === '/api/health' && req.method === 'GET') return json(res, 200, { app: 'houtu-studio', version: APP_VERSION, instanceId, csrf, clientPlatform, busy:runtimeBusy() });
+      if (route === '/api/health' && req.method === 'GET') return json(res, 200, { app: 'houtu-studio', version: APP_VERSION, instanceId, csrf, clientPlatform, busy:runtimeBusy()||Boolean(await comfyRuntime.busy?.()) });
       if(route==='/api/portrait/source'&&req.method==='GET'){
         const auditId=url.searchParams.get('audit');if(auditId){const w=await workflows.get(auditId);if(w.kind!=='portrait-audit')throw new Error('不是人物检查工作流。');const assetId=w.steps[0].output?.imageAsset;if(!assetId)throw new Error('检查原图尚未保存。');return json(res,200,{workflowId:w.id,assetId,url:`/api/workflows/${w.id}/assets/${assetId}`,name:w.name,auditId:w.id,diagnosis:w.steps.find(n=>n.id==='diagnose').status==='done'?w.steps.find(n=>n.id==='diagnose').output:null});}
         const id=url.searchParams.get('workflow'),assetId=url.searchParams.get('asset');await resolvePicture({source:{kind:'workflow',workflowId:id,assetId}},{jobs,workflows});const w=await workflows.get(id);return json(res,200,{workflowId:id,assetId,url:`/api/workflows/${id}/assets/${assetId}`,name:w.name});
@@ -583,6 +655,7 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
       }
       if (route === '/api/shutdown' && req.method === 'POST') {
         if ((await body(req)).instanceId !== instanceId) return json(res, 403, { error: '实例不匹配。' });
+        if(await comfyRuntime.busy?.())return json(res,409,{error:'本地ComfyUI仍在安装、运行任务或队列状态未知，请先完成本地组件操作。'});
         if (activePackage) return json(res, 409, { error: '正在打包，请完成后再停止网站。' });
         json(res, 200, { ok: true }); setTimeout(() => close().catch(() => {}), 60); return;
       }
@@ -710,7 +783,7 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
         if (jobMatch[2] && req.method === 'POST') {
           if (isRunning(job)) {
             if (!job.turnId) return json(res, 409, { error: '生成正在初始化，请稍后再停止。' });
-            await bridge.cancel(job);
+            if(job.paintRoute?.effective==='local')job.cancelled=true;await cancelImageJob(job);
             if (isRunning(job)) { job.status = 'cancelling'; job.message = '正在停止生成…'; }
           }
           return json(res, 200, publicJob(job));
@@ -745,7 +818,7 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
         file=path.join(ROOT,'frontend','workflows.html');
       } else if(req.method==='GET'&&(route==='/creative'||route==='/creative/')){
         file=path.join(ROOT,'frontend','creative.html');
-      } else if (req.method === 'GET' && /^\/color\/(app\.js|engine\.js|worker\.js|masks\.js|workflow-client\.js|workflows\.js|effects\.js|creative\.js|creative-multi\.js|server\.js|studio\.js|studio-agent\.js|scene-guide-panel\.js|studio-planner\.js|studio-culling\.js|studio-layout\.(?:js|css)|logs\.(?:js|css)|settings\.css|layer-(?:workbench\.(?:js|css)|document\.js)|features\.(?:js|css)|lab\.js|tonal-looks\.js|tone-controls\.js|upscale\.js|updates\.js|style\.css)$/.test(route)) {
+      } else if (req.method === 'GET' && /^\/color\/(app\.js|engine\.js|worker\.js|masks\.js|workflow-client\.js|workflows\.js|effects\.js|creative\.js|creative-multi\.js|server\.js|studio\.js|studio-agent\.js|scene-guide-panel\.js|studio-planner\.js|studio-culling\.js|studio-layout\.(?:js|css)|logs\.(?:js|css)|execution-settings\.js|settings\.css|layer-(?:workbench\.(?:js|css)|document\.js)|features\.(?:js|css)|lab\.js|tonal-looks\.js|tone-controls\.js|upscale\.js|updates\.js|style\.css)$/.test(route)) {
         file=path.join(ROOT,'frontend',path.basename(route));
       } else if (req.method === 'GET' && /^\/vision\/(vision_bundle\.mjs|wasm\/vision_wasm_(?:nosimd_)?internal\.(?:js|wasm))$/.test(route)) {
         file=path.join(ROOT,'node_modules','@mediapipe','tasks-vision',route.slice('/vision/'.length));
@@ -756,10 +829,16 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
         files['/face-retouch-levels.js']='face-retouch-levels.js';
         files['/connection-settings.js']='connection-settings.js';
         files['/connection-presets.js']='connection-presets.js';
+        files['/docs/LOCAL_CLOUD_TESTING.html']='docs/LOCAL_CLOUD_TESTING.html';
+        files['/docs/COMFY_OFFLINE.md']='docs/COMFY_OFFLINE.md';
         if (!Object.hasOwn(files, route) || req.method !== 'GET') return json(res, 404, { error: '页面不存在。' });
         file = path.join(ROOT, 'public', files[route]);
       }
       let bytes = await readFile(file);
+      if(route==='/docs/LOCAL_CLOUD_TESTING.html'){
+        const styles=[...bytes.toString('utf8').matchAll(/<style>([\s\S]*?)<\/style>/g)].map(m=>"'sha256-"+createHash('sha256').update(m[1]).digest('base64')+"'");
+        res.setHeader('Content-Security-Policy',pagePolicy.replace("style-src 'self'","style-src 'self' "+styles.join(' ')));
+      }
       if(path.extname(file)==='.html'){
         const downloads='<script src="/local-exports.js"></script>';
         const shell=embedded?'':clientPlatform==='android'?'<script src="/android-shell.js"></script><link rel="stylesheet" href="/android-shell.css">':'<script src="/desktop-downloads.js"></script>';
@@ -778,14 +857,14 @@ export async function createApp({ directory = path.join(ROOT, 'data'), bridge: s
     studio.closing=true;if(studio.active)studio.active.stop=true;
     for(const state of creative.running.values())state.stop=true;
     await imageImports.close();await updates.close();await platform.close();
-    await agents.close();await planner.close();await bridge.stop(); for (const j of jobs.values()) clearTimeout(j.deadline);
+    await comfyRuntime.close();await localFaceReview.close();await localPaint.close();await agents.close();await planner.close();await bridge.stop(); for (const j of jobs.values()) clearTimeout(j.deadline);
     await creative.drain();await studio.drain();await agents.drain();await layerProjects.close();await targetVision.close();if(portraitAuditTask)await Promise.allSettled([portraitAuditTask]);
     await Promise.allSettled([...jobWrites.values()]);
     await Promise.allSettled([accounts.queue,library.queue,...library.pendingThumbs.values()]);
     await workspace.queue;await diagnostics.close();for(const job of jobs.values())clearTimeout(job.deadline);server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
     try { const record = JSON.parse(await readFile(path.join(directory, 'server.json'), 'utf8')); if (record.instanceId === instanceId) await unlink(path.join(directory, 'server.json')); } catch {}
   })();
-  return { server, bridge, connections, studio, planner, agents, diagnostics, targetVision, updates, instanceId, close, isBusy:runtimeBusy };
+  return { server, bridge, localPaint, comfyRuntime, connections, studio, planner, agents, diagnostics, targetVision, updates, instanceId, close, isBusy:runtimeBusy };
 }
 
 export function friendlyError(message = '') {

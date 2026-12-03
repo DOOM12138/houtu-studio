@@ -7,6 +7,7 @@ export function mountConnectionSettings(mount,{onChange=()=>{}}={}){
  const button=(text,id,fn)=>{const n=node('button',text);n.type='button';n.id=id;n.onclick=fn;return n;};
  const paragraph=text=>{const p=node('p',text);p.className='hint';p.style.overflowWrap='anywhere';return p;};
  mount.style.minWidth='0';mount.replaceChildren(node('h3','API Key 与整套连接'));
+ const guide=node('a','本地测试与云端配置说明');guide.href='/docs/LOCAL_CLOUD_TESTING.html';guide.target='_blank';guide.rel='noopener';mount.append(guide);
  mount.append(paragraph('无需登录 ChatGPT，可直接配置 DeepSeek、Qwen 百炼或中转站。每套连接单独保存；同一地址可以绑定不同 Key。整套切换后，新任务使用所选连接，已有任务保留原绑定。'));
  const current=paragraph('正在读取当前连接…');current.id='connection-current';
  const select=node('select');select.id='connection-select';select.style.width='100%';select.style.maxWidth='100%';select.style.minWidth='0';

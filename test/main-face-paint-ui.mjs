@@ -135,7 +135,7 @@ try{
  const natural=await snapshotJob(saved);assert.equal(natural.job.task.faceRetouchVersion,FACE_RETOUCH_LEVEL_VERSION);
  assert.match(natural.generate.output.compiledPrompt,new RegExp('本项程度 '+saved.options.task.level+'/10'));
  // Selecting a different image must not carry over this rectangle or its compose action.
- await upload(320,440,'synthetic-new-owner.png',193);assert.equal(await page.locator('#face-paint-generate').isDisabled(),true);
+ await upload(320,440,'synthetic-new-owner.png',193);await page.locator('#face-paint-mode-cos').click();await page.locator('#face-paint-detect').click();await page.waitForFunction(()=>document.querySelector('#face-paint-route')?.textContent.includes('尚未配置本地厚涂模型'));assert.equal(f.bridge.images.length,before+1,'hardware detection must not generate');assert.equal(await page.locator('#face-paint-generate').isDisabled(),true);
  assert.equal(await page.locator('#face-paint-compose').isDisabled(),true);assert.equal(f.bridge.images.length,before+1);
  assert.equal(await page.evaluate(()=>window.faceTestCanvas===document.querySelector('#stage')),true,'same host canvas');
  // A provider that returns a square for a portrait crop must not replace the

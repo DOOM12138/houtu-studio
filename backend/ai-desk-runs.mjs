@@ -38,8 +38,8 @@ export function deskRecipe(input){
 }
 
 export class AiDeskRuns{
- constructor({studio,workflows,agents,subjectMask=agentSubjectMask}){
-  Object.assign(this,{studio,workflows,agents,subjectMask});this.preparing=new Map();this.advancing=new Set();
+ constructor({studio,workflows,agents,subjectMask=agentSubjectMask,preparePolicy=async()=>null}){
+  Object.assign(this,{studio,workflows,agents,subjectMask,preparePolicy});this.preparing=new Map();this.advancing=new Set();
  }
  async prepare(input){
   if(!uuid.test(input.requestKey||''))throw error('工作流需要有效的开始编号。');
@@ -55,9 +55,10 @@ export class AiDeskRuns{
   let project=[...this.studio.projects.values()].find(p=>p.aiDesk?.key===input.requestKey);
   if(project&&project.aiDesk.signature!==signature)throw error('开始编号已用于另一张图片或其他设置。',409);
   if(!project&&(this.studio.active||this.studio.archiving||this.studio.adapter.isBusy()))throw error('有任务正在执行，请在其完成后开始。',409);
-  if(!project)project=await this.studio.create({name:String(input.name||'当前照片').slice(0,70)+' · '+(input.mode==='auto'?'全自动':'半自动'),recipe},{key:input.requestKey,signature,mode:input.mode,origin:source.origin});
+  if(!project){const policy=await this.preparePolicy(input);project=await this.studio.create({name:String(input.name||'当前照片').slice(0,70)+' · '+(input.mode==='auto'?'全自动':'半自动'),recipe},{key:input.requestKey,signature,mode:input.mode,origin:source.origin,...(policy?{execution:policy}:{})});}
   const photo=project.photos[0]||(await this.studio.addPhoto(project.id,source.bytes,input.name||'当前照片',{savedSource:true,sourceLink:source.origin})).photo;
   const w=await this.workflows.get(photo.originalWorkflowId);
+  if(project.aiDesk.execution&&!w.execution)await this.workflows.mutate(w.id,current=>{current.execution=structuredClone(project.aiDesk.execution);return {};});
   if(!w.sourceOrigin)await this.workflows.mutate(w.id,current=>{current.parentId=source.origin.workflowId;current.sourceOrigin=source.origin;return {};});
   return this.view(project.id);
  }

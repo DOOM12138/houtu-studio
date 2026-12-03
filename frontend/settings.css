@@ -48,3 +48,5 @@
  .settings-panel .software-updates .section-head{flex-direction:column}
  .settings-panel button{min-height:40px}
 }
+
+.execution-settings form{display:grid;gap:12px;max-width:650px}.execution-settings select,.execution-settings input{max-width:100%;width:100%;min-width:0;padding:10px}.execution-settings article{padding:14px 0;border-bottom:1px solid var(--line)}.execution-settings article p{margin:6px 0;overflow-wrap:anywhere}.execution-settings details{margin-top:22px}.execution-settings summary{cursor:pointer;margin-bottom:14px}.execution-settings p{overflow-wrap:anywhere}
