@@ -1,5 +1,6 @@
 import {AUTO_BODY_REFINEMENT_VERSION,AUTO_WRINKLE_REFINEMENT_VERSION} from '../public/retouch-agent-options.js';
 import {paintDetailInputs} from './agent-paint-detail.mjs';
+import {independentParts,unavailablePart} from './part-visibility.mjs';
 export const BODY_PREFERENCE_INSTRUCTION_REVISION='auto-review-instructions-2026-11-29-r3';
 export const bodyRefinementEnabled=config=>config?.bodyRefinement===AUTO_BODY_REFINEMENT_VERSION;
 export const wrinkleRefinementEnabled=config=>config?.wrinkleRefinement===AUTO_WRINKLE_REFINEMENT_VERSION;
@@ -11,12 +12,13 @@ export const naturalBodyInstructions=config=>bodyRefinementEnabled(config)?`用�
 export function applyBodyPreference(item,config){
  if(!requested(config,item.key))return item;
  const p=item.bodyPreference;
+ if(independentParts(config)&&(!item.visible||!p||typeof p.applicable!=='boolean'||!Number.isFinite(p.confidence)||typeof p.reason!=='string'||!p.reason.trim()))return {...unavailablePart(item,!item.visible?'本图未识别到可处理的'+item.key+'部位；只跳过本项，其他部位继续。':'本部位缺少可靠适用判断，只跳过本项，其他已识别部位继续。'),decisionOrigin:'independent-part-skip'};
  if(!p||typeof p.applicable!=='boolean'||!Number.isFinite(p.confidence)||p.confidence<0||p.confidence>1||typeof p.reason!=='string'||!p.reason.trim()||!(p.applicable?p.reasonCode===(item.key==='outfit'?'visible-fabric':'visible-contour'):skippedReasons.has(p.reasonCode)||item.key==='outfit'&&p.reasonCode==='no-removable-creases'))throw Error('自然美体需要逐项说明是否适用及具体原因：'+item.key);
  let applicable=p.applicable,reasonCode=p.reasonCode,reason=p.reason.trim().slice(0,1000);
  if(reasonCode==='user-excluded'&&!String(config.goal||'').trim())throw Error('美体排除理由缺少实际用户指令。');
  if(applicable&&(!item.visible||p.confidence<.85)){applicable=false;reasonCode=item.visible?'uncertain':'not-visible';reason=item.visible?'轮廓判断置信度不足，保留并等待确认。':'本图没有可靠可见范围，保留原样。';}
  if(applicable&&item.key==='belly'&&!['contour','both'].includes(item.correctionType)){applicable=false;reasonCode='contour-not-confirmed';reason='未确认可见腰腹外轮廓，不能把衣料褶皱当作收腹依据。';}
- if(applicable&&!item.selection)throw Error('自然美体缺少可靠局部范围：'+item.key);
+ if(applicable&&!item.selection){if(independentParts(config))return {...unavailablePart(item,'本部位缺少可靠局部范围，只跳过本项，其他已识别部位继续。'),decisionOrigin:'independent-part-skip'};throw Error('自然美体缺少可靠局部范围：'+item.key);}
  const observedDecision=item.observedDecision||item.decision,fabricOnly=!applicable&&item.key==='belly'&&item.correctionType==='fabric'&&observedDecision==='edit',decision=applicable||fabricOnly?'edit':reasonCode==='uncertain'?'uncertain':'keep';
  return {...item,observedDecision,decision,decisionOrigin:fabricOnly?'observed-fabric-only':'body-refinement-preference',suggestion:applicable?(item.suggestion||naturalBodyTarget(item.key)):item.suggestion,bodyPreference:{requested:true,applicable,confidence:p.confidence,reasonCode,reason}};
 }

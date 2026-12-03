@@ -1,3 +1,4 @@
+import {MASK_EVIDENCE_POLICY,prepareMaskEvidence,maskEvidencePrompt,validateMaskEvidence} from './mask-evidence.mjs';
 import {agentActions} from '../public/retouch-agent-options.js';
 import sharp from 'sharp';
 import {DESKTOP_PHOTO_PIXELS} from '../public/upload-limits.js';
@@ -41,10 +42,16 @@ export async function cloudSubject(service,w,node,token,run,inputAsset){
  if(stats.channels[0].mean<1||stats.channels[0].mean>250||metrics.whiteFraction<.005||metrics.blackFraction<.005||metrics.softFraction>.25)throw inputRequired('云端蒙版覆盖或黑白分区异常，请确认或上传白色保留主体的蒙版，原请求不会重发。');
  const overlay=await subjectMaskOverlay(await service.bytes(w.id,inputAsset),mask);
  const [preview,overlayPreview]=await Promise.all([service.preview(w.id,mask),service.preview(w.id,overlay)]);
- const result=await service.analyzeCloud(w,node,token,run,[w.steps[0].output.previewAsset,preview,overlayPreview],maskCheckPrompt()),review=validateCloudMask(result.value);
- candidate.maskOverlay=overlayPreview;
+ let evidence=null,inputs=[w.steps[0].output.previewAsset,preview,overlayPreview],prompt=maskCheckPrompt();
+ if(w.config?.maskReviewPolicy===MASK_EVIDENCE_POLICY){
+  evidence=await prepareMaskEvidence(await service.bytes(w.id,inputAsset),mask,overlay,w.steps.find(s=>s.id==='inspect')?.output||{});
+  const sheet=await service.workflows.putAsset(w.id,evidence.image,'image/png');inputs=[sheet.id];prompt=maskEvidencePrompt(evidence.report);candidate.maskEvidence={...evidence.report,sheetAsset:sheet.id};
+ }
+ candidate.maskOverlay=overlayPreview;candidate.maskPreview=preview;
+ await service.partial(w.id,node.id,token,{...candidate,maskCheckInputs:inputs});
+ const result=await service.analyzeCloud(w,node,token,run,inputs,prompt),baseReview=validateCloudMask(result.value),review=evidence?validateMaskEvidence(baseReview,result.value,evidence):baseReview;
  await service.partial(w.id,node.id,token,{...candidate,maskReview:review,analysis:result.receipt});
- if(!review.pass)throw inputRequired('云端蒙版检查未通过。'+(review.summary?' '+review.summary:''));
+ if(!review.pass)throw inputRequired((review.evidenceStatus==='contradictory'?'蒙版检查证据不一致，已暂停；请复核已有蒙版，不会重新出图。':review.evidenceStatus==='incomplete'?'蒙版逐项证据不完整，已暂停。':'云端蒙版检查未通过。')+(review.evidenceReason?' '+review.evidenceReason:'')+(review.summary?' '+review.summary:''));
  return {...candidate,estimatedMask:null,maskAsset:saved.id,requiresReview:false,maskReview:review,analysis:result.receipt};
 }
 export async function cloudUpscale(service,w,node,token,run,inputAsset){

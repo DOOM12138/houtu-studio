@@ -18,7 +18,7 @@ export class DeskBridge extends EventEmitter{
   if(prompt.startsWith('你是嵌入式')){
    const ids=JSON.parse(prompt.match(/只能安排这些实际节点(\[[^\]]*\])/)[1]);return {summary:'仅按授权任务编辑',selectedReferences:[],referenceReviews:[],actions:ids.map(id=>({id,prompt:'保留原图的角色造型和背景，整理当前部位。',parameters:id==='color'?{settings:{exposure:.15}}:{}}))};
   }
-  if(prompt.includes('aligned:boolean'))return {aligned:true,complete:true,backgroundExcluded:true,edgesAcceptable:true,confidence:.96,summary:'fixture'};
+  if(prompt.includes('aligned:boolean'))return {...(prompt.includes('MASK_EVIDENCE_V1')?{coreComplete:true,majorEdgeDefects:false,minorDetailGapsOnly:false,minorGapTypes:[],parts:['face','hair','clothing','arms-hands','legs-feet','accessories','props','background'].map(key=>({key,status:'ok',issue:'none',box:key==='background'?{x:0,y:0,width:.05,height:.05}:{x:.25,y:.25,width:.25,height:.25},evidence:'Synthetic mock coverage for '+key+'; not real visual acceptance'}))}:{}),aligned:true,complete:true,backgroundExcluded:true,edgesAcceptable:true,confidence:.96,summary:'fixture'};
   const keys=['scope','identity','lighting','seams','color',...(prompt.includes('texture为必检项')?['texture']:[])];
   return {pass:true,severity:'minor',summary:'测试完成',checks:keys.map(key=>({key,pass:key!=='texture'||this.paintTexturePass,note:key==='texture'?'合成测试：检查原有纹理和眼唇边缘。':'synthetic'}))};
  }

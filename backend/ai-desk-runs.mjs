@@ -6,7 +6,7 @@ import {normalizeEditOptions,decodeImage} from '../lib/painting.mjs';
 import {recipeValue,validateDeskMode} from './studio-recipe.mjs';
 import {referenceInputs} from './feature-images.mjs';
 import {orientedDimensions} from '../lib/images.mjs';
-import {agentOptions,AUTO_REVIEW_VERSION,AUTO_BODY_REFINEMENT_VERSION,AUTO_WRINKLE_REFINEMENT_VERSION,AGENT_LOCAL_PAINT_REVISION,AGENT_LOCAL_REPAIR_POLICY} from '../public/retouch-agent-options.js';
+import {agentOptions,AGENT_MASK_REVIEW_POLICY,AUTO_PART_VISIBILITY_POLICY,AUTO_REVIEW_VERSION,AUTO_BODY_REFINEMENT_VERSION,AUTO_WRINKLE_REFINEMENT_VERSION,AGENT_LOCAL_PAINT_REVISION,AGENT_LOCAL_REPAIR_POLICY} from '../public/retouch-agent-options.js';
 import {PRESETS} from '../public/catalog.js';
 import {stepPicture} from '../public/workflow-pictures.js';
 import {agentSubjectMask} from './agent-mask.mjs';
@@ -28,7 +28,7 @@ export function deskRecipe(input){
   const provider=a.referenceProvider??'xiaohongshu';
   if(!['xiaohongshu','douyin','commons','none'].includes(provider))throw error('请选择有效的参考图来源。');
   const comprehensive=a.comprehensive!==false;const tasks=[...(comprehensive?['portrait','outfit','skin',...(a.bodyRefinement!==false?['shape','belly']:[]),'clean','subject-color','background-color','color']:['portrait','color']),...(a.paint===true?['paint']:[]),...(a.effects===true?['effects']:[])];
-  const opts=agentOptions({... (comprehensive?{autoReviewVersion:AUTO_REVIEW_VERSION}:{}),...(a.paint===true&&a.paintLevel===8&&paintStyle==='cos'&&a.paintScope!=='full-body'?{promptRevision:AGENT_LOCAL_PAINT_REVISION}:{}),...(comprehensive&&a.bodyRefinement!==false?{bodyRefinement:AUTO_BODY_REFINEMENT_VERSION,wrinkleRefinement:AUTO_WRINKLE_REFINEMENT_VERSION}:{}),localRepairPolicy:AGENT_LOCAL_REPAIR_POLICY,goal:a.goal||'',mode:'auto',provider:'auto',hardwarePolicy:'auto',tone,...(tone!=='none'?{toneMethod:'source-curve-v1'}:{}),sceneGuide:{character:a.character,work:a.work},tasks,...(a.paint===true&&a.paintScope!==undefined?{paintScope:a.paintScope}:{}),style:a.paint===true?paintStyle:'natural',paintLevel:a.paintLevel??2,effect:a.effect||'sparkles',autoSearch:provider!=='none',referenceProvider:provider==='none'?'xiaohongshu':provider,allowPublicFallback:false,quality:true,autoRepair:false,maxImageSteps:comprehensive?8:6,planningModel:input.model,generationModel:input.model});
+  const opts=agentOptions({... (comprehensive?{autoReviewVersion:AUTO_REVIEW_VERSION,partVisibilityPolicy:AUTO_PART_VISIBILITY_POLICY,maskReviewPolicy:AGENT_MASK_REVIEW_POLICY}:{}),...(a.paint===true&&a.paintLevel===8&&paintStyle==='cos'&&a.paintScope!=='full-body'?{promptRevision:AGENT_LOCAL_PAINT_REVISION}:{}),...(comprehensive&&a.bodyRefinement!==false?{bodyRefinement:AUTO_BODY_REFINEMENT_VERSION,wrinkleRefinement:AUTO_WRINKLE_REFINEMENT_VERSION}:{}),localRepairPolicy:AGENT_LOCAL_REPAIR_POLICY,goal:a.goal||'',mode:'auto',provider:'auto',hardwarePolicy:'auto',tone,...(tone!=='none'?{toneMethod:'source-curve-v1'}:{}),sceneGuide:{character:a.character,work:a.work},tasks,...(a.paint===true&&a.paintScope!==undefined?{paintScope:a.paintScope}:{}),style:a.paint===true?paintStyle:'natural',paintLevel:a.paintLevel??2,effect:a.effect||'sparkles',autoSearch:provider!=='none',referenceProvider:provider==='none'?'xiaohongshu':provider,allowPublicFallback:false,quality:true,autoRepair:false,maxImageSteps:comprehensive?8:6,planningModel:input.model,generationModel:input.model});
   return recipeValue({name:'全自动 · 场景精修',model:input.model,stages:[{type:'agent',name:'分析场景并自动精修',options:opts},finish]});
  }
  if(input.mode!=='semi')throw error('请选择全自动或半自动。');
@@ -70,7 +70,7 @@ export class AiDeskRuns{
   let currentRecipe=workflow.recipe;
   if(project.aiDesk.mode==='auto'&&currentRecipe?.stages?.[0]?.type==='agent'&&currentRecipe.stages[0].options.mode==='manual'){
    const childId=workflow.agentChildren?.stage1?.childWorkflowId,child=childId?await this.workflows.get(childId):null;
-   if(child?.kind==='retouch-agent'&&child.parentPipelineId===workflow.id&&child.projectId===project.id&&child.photoId===photo.id&&child.config.mode==='auto')currentRecipe={...currentRecipe,stages:currentRecipe.stages.map((s,i)=>i===0?{...s,options:{...s.options,mode:'auto'}}:s)};
+   if(child?.kind==='retouch-agent'&&child.parentPipelineId===workflow.id&&child.projectId===project.id&&child.photoId===photo.id&&(child.config.mode==='auto'||child.config.mode==='manual'&&child.config.maskReviewPolicy===AGENT_MASK_REVIEW_POLICY&&child.subjectMaskCandidate&&child.branchOrigin?.step==='subject'))currentRecipe={...currentRecipe,stages:currentRecipe.stages.map((s,i)=>i===0?{...s,options:{...s.options,mode:'auto'}}:s)};
   }
   validateDeskMode(project.aiDesk.mode,currentRecipe);
   return {project,photo,workflow};
