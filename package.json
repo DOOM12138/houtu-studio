@@ -1,12 +1,12 @@
 {
   "name": "anime-paint-studio",
-  "version": "1.40.25",
+  "version": "1.40.26",
   "description": "自研综合修图工作台：本机图层、人物、调色、AI工作流与Agent",
   "main": "server.mjs",
   "scripts": {
     "start": "node server.mjs",
     "start:frontend": "node scripts/project-node.mjs scripts/frontend.mjs",
-    "test": "node scripts/project-node.mjs --test test/*.test.mjs",
+    "test": "node scripts/project-node.mjs --test --test-concurrency=1 test/*.test.mjs",
     "test:ui": "node scripts/project-node.mjs test/ui-smoke.mjs && node scripts/project-node.mjs test/ui-flow.mjs",
     "package:portable": "node scripts/build-portable.mjs --include-prompts",
     "check": "node scripts/check-syntax.mjs",
