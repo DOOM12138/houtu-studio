@@ -86,7 +86,7 @@ export class StudioService{
      else if(definition.type==='agent'){
       if(!this.adapter.runAgent)throw failure('当前安装缺少Agent执行组件。');
       const result=await this.adapter.runAgent({parentWorkflowId:workflowId,stepId:step,inputAsset:dependency.output.imageAsset,projectId:state.projectId,photoId,options:definition.options,state,onProgress:progress=>this.partial(workflowId,step,attempt.token,{engine:'retouch-agent',inputAsset:dependency.output.imageAsset,...progress})});
-      if(result.status!=='done'){await this.partial(workflowId,step,attempt.token,{engine:'retouch-agent',childWorkflowId:result.childWorkflowId,inputAsset:dependency.output.imageAsset,waiting:result.status});await this.workflows.interrupt(workflowId,step,attempt.token,result.message);attempt=null;state.stop=true;state.stopReason=result.message;await this.queueProgress(state,result.message);return;}
+      if(result.status!=='done'){await this.partial(workflowId,step,attempt.token,{engine:'retouch-agent',childWorkflowId:result.childWorkflowId,inputAsset:dependency.output.imageAsset,waiting:result.status});await this.workflows.interrupt(workflowId,step,attempt.token,result.message,result.safeFailure);attempt=null;state.stop=true;state.stopReason=result.message;await this.queueProgress(state,result.message);return;}
       bytes=result.bytes;type=result.type;output={engine:'retouch-agent',childWorkflowId:result.childWorkflowId,account:result.account||null,model:result.model||null,resolvedModel:result.resolvedModel||null,inputAsset:dependency.output.imageAsset};
      }
      else if(definition.type==='retouch'){

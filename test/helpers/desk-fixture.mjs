@@ -1,3 +1,4 @@
+import {operationTrace} from './operation-trace.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -33,16 +34,17 @@ export class DeskBridge extends EventEmitter{
  }
 }
 export async function deskFixture(appOptions={}){
- const directory=await fs.mkdtemp(path.join(tmpdir(),'houtu-mode-test-')),bridge=new DeskBridge();let app,origin,csrf;
+ const directory=await fs.mkdtemp(path.join(tmpdir(),'houtu-mode-test-')),bridge=new DeskBridge();let app,origin,csrf;const trace=operationTrace();
  async function start(){
   app=await createApp({directory,bridge,automaticUpdateChecks:false,platform:{async close(){},async search(){return {results:[]};}},agentSearch:async()=>[],agentCharacterLookup:async()=>({status:'no-match'}),agentHardware:{snapshot:async()=>({platform:'linux',arch:'x64',gpus:[],ramBytes:3e9,freeRamBytes:1e9})},
     ...appOptions,agentMask:async bytes=>{bridge.subjects++;const m=await sharp(bytes).metadata(),mask=await sharp({create:{width:m.width,height:m.height,channels:3,background:'black'}}).composite([{input:await sharp({create:{width:Math.floor(m.width/2),height:Math.floor(m.height/2),channels:3,background:'white'}}).png().toBuffer(),gravity:'center'}]).png().toBuffer();return {mask,found:true,requiresReview:false};}});
+  trace.wrap(app.agents,['renderImage','analyzeCloud','preview'],'agent');trace.wrap(app.agents.workflows,['write','putAsset','copyAsset'],'workflow');
   await new Promise(r=>app.server.listen(0,'127.0.0.1',r));origin='http://127.0.0.1:'+app.server.address().port;csrf=(await(await fetch(origin+'/api/health')).json()).csrf;
  }
  await start();const auth={'Content-Type':'application/json',Origin:origin,'X-Paint-CSRF':csrf};
  const raw=async(u,body)=>{const r=await fetch(origin+u,body===undefined?{}:{method:'POST',headers:{...auth,Origin:origin,'X-Paint-CSRF':csrf},body:JSON.stringify(body)});return {status:r.status,data:await r.json()};};
  const ok=async(u,v)=>{const r=await raw(u,v);assert.ok(r.status<300,JSON.stringify(r));return r.data;};
  const source=async({width=100,height=120}={})=>{const bytes=await sharp({create:{width,height,channels:3,background:'#797b73'}}).png().toBuffer(),r=await fetch(origin+'/api/workspace/images?name=test.png',{method:'POST',headers:{...auth,Origin:origin,'X-Paint-CSRF':csrf,'Content-Type':'image/png'},body:bytes});assert.equal(r.status,201);return {...await r.json(),kind:'workflow'};};
- const wait=async id=>{const started=performance.now();let last;for(let n=0;n<400;n++){const run=await ok('/api/studio/ai-runs/'+id);last=run;if(!run.busy&&!['running','pausing'].includes(run.queue))return run;await new Promise(r=>setTimeout(r,20));}throw Error('Timed out '+JSON.stringify({polls:400,elapsedMs:Math.round(performance.now()-started),queue:last?.queue,busy:last?.busy,next:last?.next,steps:last?.agent?.steps?.filter(s=>s.status!=='done').map(s=>({id:s.id,status:s.status}))}));};
+ const wait=async id=>{const started=performance.now();let last;for(let n=0;n<400;n++){const run=await ok('/api/studio/ai-runs/'+id);last=run;if(!run.busy&&!['running','pausing'].includes(run.queue))return run;await new Promise(r=>setTimeout(r,20));}throw Error('Timed out '+JSON.stringify({operations:trace.snapshot(),polls:400,elapsedMs:Math.round(performance.now()-started),queue:last?.queue,busy:last?.busy,next:last?.next,steps:last?.agent?.steps?.filter(s=>s.status!=='done').map(s=>({id:s.id,status:s.status}))}));};
  return {bridge,ok,raw,wait,source,get origin(){return origin;},get app(){return app;},async restart(){await app.close();await start();},async close(){await app.close();await fs.rm(directory,{recursive:true,force:true});}};
 }

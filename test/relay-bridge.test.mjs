@@ -70,6 +70,12 @@ test('provider errors and transport exceptions never expose keys or arbitrary up
  const network=new RelayBridge(f.profile,{fetchImpl:async()=>{throw Error('network says '+f.profile.apiKey);}});await assert.rejects(()=>network.models(),e=>e.code==='RELAY_NETWORK_ERROR'&&!e.message.includes(f.profile.apiKey));
 });
 
+test('HTTP 403 quota response gives allocation guidance instead of a Key-permission diagnosis and never retries',async t=>{
+ const f=await fixture(t,(call,res)=>json(res,{error:{message:'private upstream response',code:'insufficient_quota'}},403));
+ await assert.rejects(()=>f.bridge.begin({model:'model-a'},'edit',f.files[0]),e=>{assert.equal(e.status,403);assert.equal(e.providerCode,'insufficient_quota');assert.match(e.message,/配额不足/);assert.doesNotMatch(e.message,/Key 权限|private upstream/);return true;});
+ assert.equal(f.calls.filter(c=>c.method==='POST').length,1);
+});
+
 test('cancel interrupts an in-flight image request and emits no successful image receipt',async t=>{
  let reached;const started=new Promise(r=>reached=r),f=await fixture(t,async()=>{reached();}),events=[];f.bridge.on('notification',(m,p)=>events.push({m,p}));const job={model:'model-a'},pending=f.bridge.begin(job,'edit',f.files[0]);await started;await f.bridge.cancel(job);
  await assert.rejects(()=>pending,e=>e.code==='RELAY_CANCELLED');assert.equal(job.cancelled,true);assert.equal(events.filter(e=>e.m==='item/completed'||e.m==='turn/completed').length,0);assert.equal(f.calls.filter(c=>c.method==='POST').length,1);
