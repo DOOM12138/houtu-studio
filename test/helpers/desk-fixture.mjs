@@ -38,7 +38,7 @@ export async function deskFixture(appOptions={}){
  async function start(){
   app=await createApp({directory,bridge,automaticUpdateChecks:false,platform:{async close(){},async search(){return {results:[]};}},agentSearch:async()=>[],agentCharacterLookup:async()=>({status:'no-match'}),agentHardware:{snapshot:async()=>({platform:'linux',arch:'x64',gpus:[],ramBytes:3e9,freeRamBytes:1e9})},
     ...appOptions,agentMask:async bytes=>{bridge.subjects++;const m=await sharp(bytes).metadata(),mask=await sharp({create:{width:m.width,height:m.height,channels:3,background:'black'}}).composite([{input:await sharp({create:{width:Math.floor(m.width/2),height:Math.floor(m.height/2),channels:3,background:'white'}}).png().toBuffer(),gravity:'center'}]).png().toBuffer();return {mask,found:true,requiresReview:false};}});
-  trace.wrap(app.agents,['renderImage','analyzeCloud','preview'],'agent');trace.wrap(app.agents.workflows,['write','putAsset','copyAsset'],'workflow');
+  trace.wrap(app.agents,['renderImage','analyzeCloud','preview','bytes','partial','maskEvidence'],'agent');trace.wrap(app.agents.workflows,['write','putAsset','copyAsset'],'workflow');
   await new Promise(r=>app.server.listen(0,'127.0.0.1',r));origin='http://127.0.0.1:'+app.server.address().port;csrf=(await(await fetch(origin+'/api/health')).json()).csrf;
  }
  await start();const auth={'Content-Type':'application/json',Origin:origin,'X-Paint-CSRF':csrf};

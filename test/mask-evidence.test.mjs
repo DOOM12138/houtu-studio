@@ -5,6 +5,22 @@ const box={x:.25,y:.15,width:.25,height:.25};
 const good=()=>({aligned:true,complete:true,backgroundExcluded:true,edgesAcceptable:true,confidence:.96,coreComplete:true,majorEdgeDefects:false,minorDetailGapsOnly:false,minorGapTypes:[],summary:'Synthetic visible face and clothing retained; background excluded',parts:MASK_REVIEW_PARTS.map(key=>({key,status:['face','background'].includes(key)?'ok':'not-visible',issue:'none',box:key==='background'?{x:0,y:0,width:.05,height:.05}:key==='face'?{...box}:null,evidence:'Synthetic visible evidence for '+key}))});
 async function fixture({width=96,height=144,hole=false}={}){const source=await sharp({create:{width,height,channels:3,background:'#996677'}}).png().toBuffer(),data=Buffer.alloc(width*height);for(let y=8;y<height-8;y++)for(let x=12;x<width-12;x++)data[y*width+x]=255;if(hole)for(let y=Math.floor(.15*height);y<Math.ceil(.4*height);y++)for(let x=Math.floor(.25*width);x<Math.ceil(.5*width);x++)data[y*width+x]=0;const mask=await sharp(data,{raw:{width,height,channels:1}}).png().toBuffer(),overlay=await subjectMaskOverlay(source,mask),e=await prepareMaskEvidence(source,mask,overlay,{photoReview:[{key:'face',visible:true,selection:box}]});return {source,mask,overlay,e};}
 const check=(v,e)=>validateMaskEvidence(validateCloudMask(v),v,e);
+
+test('evidence labels and all three image roles survive an unavailable SVG font renderer',async t=>{
+ const f=await fixture(),composite=sharp.prototype.composite;
+ sharp.prototype.composite=function(layers){if(layers.some(p=>Buffer.isBuffer(p.input)&&p.input.subarray(0,4).toString()==='<svg'))throw Error('Synthetic clean-host font renderer unavailable');return composite.call(this,layers);};
+ t.after(()=>sharp.prototype.composite=composite);
+ const e=await prepareMaskEvidence(f.source,f.mask,f.overlay,{photoReview:['face','outfit','arms','legs'].map(key=>({key,visible:true,selection:box}))});
+ assert.equal((await sharp(e.image).metadata()).height,1810);
+ for(const y of [0,634,928,1222,1516])for(let col=0;col<3;col++){
+  const header=await sharp(e.image).extract({left:col*400,top:y,width:400,height:34}).removeAlpha().raw().toBuffer();
+  let ink=0;for(let p=0;p<header.length;p+=3)if(header[p]<100&&header[p+1]<100&&header[p+2]<100)ink++;
+  assert.ok(ink>150,'Each source/mask/coverage header must remain visibly labelled');
+ }
+ const pixel=async x=>[...await sharp(e.image).extract({left:x,top:334,width:1,height:1}).removeAlpha().raw().toBuffer()];
+ assert.deepEqual(await pixel(200),[153,102,119]);assert.deepEqual(await pixel(600),[255,255,255]);assert.deepEqual(await pixel(1000),[109,137,119]);
+ assert.deepEqual(e.report.requiredKeys,['face','clothing','arms-hands','legs-feet']);
+});
 test('portrait and landscape evidence sheets retain actual coordinates, labelled roles and source hashes',async()=>{for(const size of [{width:96,height:144},{width:144,height:96}]){const f=await fixture(size),meta=await sharp(f.e.image).metadata();assert.equal(meta.format,'png');assert.equal(meta.width,1200);assert.equal(meta.height,928);assert.deepEqual(f.e.report.columns,['source','mask','coverage']);assert.equal(f.e.report.rows[1].key,'FACE');assert.equal(f.e.report.rows[1].whiteFraction,1);assert.equal(f.e.report.sourceSha256.length,64);assert.deepEqual(f.e.report.requiredKeys,['face']);assert.match(maskEvidencePrompt(f.e.report),/绿色是已覆盖而非缺失/);assert.match(maskEvidencePrompt(f.e.report),/画外或原图没有/);}});
 test('comprehensive visible-face review can pass without demanding absent legs or props',async()=>{const f=await fixture(),v=good(),r=check(v,f.e);assert.equal(r.pass,true);assert.equal(r.evidenceStatus,'consistent');assert.equal(r.parts.find(p=>p.key==='face').pixels.whiteFraction,1);assert.equal(r.parts.find(p=>p.key==='legs-feet').status,'not-visible');assert.equal(r.version,MASK_EVIDENCE_POLICY);});
 test('actual missing face coverage remains failed; statistics never promote a failed semantic review',async()=>{const f=await fixture({hole:true}),v=good();Object.assign(v,{complete:false,coreComplete:false,majorEdgeDefects:true});Object.assign(v.parts[0],{status:'fail',issue:'missing-coverage',evidence:'Synthetic known black face hole'});const r=check(v,f.e);assert.equal(r.pass,false);assert.equal(r.evidenceStatus,'failed');assert.equal(r.parts[0].pixels.blackFraction,1);assert.equal(r.complete,false);assert.equal(check(good(),f.e).pass,false,'an opaque-coverage claim cannot pass a known black face hole');});

@@ -4,6 +4,8 @@ Draft 只表示草稿。GitHub 自动附带的 Source code ZIP／tar.gz 不含�
 
 ## 历史草稿
 
+- **1.40.28**：同源主分支检查通过，标签检查在蒙版候选分支测试中耗尽400次轮询（实际10820ms），总计659/660通过。旧计时确认两张预览已完成，但证据图准备内部未单独计时，具体耗时操作未证实。[标签检查](https://github.com/DOOM12138/houtu-studio/actions/runs/47358852226)原日志保留，[正式出包](https://github.com/DOOM12138/houtu-studio/actions/runs/47358852241)主动取消以避免交付未通过检查的版本；没有正式Release和安装附件交付。去除系统字体依赖、减少中间编码与补齐计时的修复进入1.40.29；旧标签不移动，不用重跑掩盖失败。
+
 - **1.40.13**：源码与标签已推送，独立前端未放行新增连接模块，导致选片页加载超时；[主分支检查](https://github.com/DOOM12138/houtu-studio/actions/runs/46680088789)与标签检查均失败。[安装包流水线](https://github.com/DOOM12138/houtu-studio/actions/runs/46680170400)已在正式包构建前中止，未形成安装包交付；原标签保留，修复及 DeepSeek 接入由1.40.14继续发布，不移动原标签。
 
 - **1.40.9**：Windows原生窗口导出HTTP请求失败，旧回执缺少内层异常，具体根因未证实；同时用户否定旧面部斑驳效果。候选与反例保留，导出请求期限及诊断改进、柔和体积与源纹理修复由[1.40.10](https://github.com/DOOM12138/houtu-studio/releases/tag/v1.40.10)完成交付。[失败记录](https://github.com/DOOM12138/houtu-studio/actions/runs/46276810942)。

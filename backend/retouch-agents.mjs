@@ -1,4 +1,5 @@
 import {storeAppearanceReferences} from './agent-appearance-reference.mjs';
+import {prepareMaskEvidence} from './mask-evidence.mjs';
 import {prepareFaceDirection,preferredFaceApproval,faceDirectionReviewPending,USER_FACE_DIRECTION_VERSION} from './agent-face-direction.mjs';
 import {agentStepPicture} from '../public/workflow-pictures.js';
 import {recomposedPersonCheckpoint} from './agent-paint-detail.mjs';
@@ -34,6 +35,7 @@ const fail=(message,status=409,code)=>Object.assign(Error(message),{status,code}
 const completed=node=>node?.status==='done';
 const executionSignature=(parentId,stepId,inputAsset,config)=>hash({parentId,stepId,inputAsset,config:{...config,mode:null},version:AGENT_VERSION});
 export class RetouchAgents{
+ async maskEvidence(...args){return prepareMaskEvidence(...args);}
  compute(w){return w.computeRoute?.effective||w.steps[0].output?.routeSnapshot?.effective||(w.steps[0].output?.provider==='hybrid'?'hybrid':'cloud');}
  async computeSnapshot(refresh=false){const hardware=await this.hardware.snapshot({refresh}),state=await(this.localAgent.residency?.()||this.localAgent.status());if(state.running&&state.gpuVerified)hardware.residentLocalModel={id:state.model,gpuVerified:true};if(state.running&&state.gpuVerified&&this.localAgent.gpu?.uuid)for(const gpu of hardware.gpus||[])if(gpu.uuid===this.localAgent.gpu.uuid&&gpu.freeBytes!=null)gpu.agentResidentBytes=state.gpu?.size_vram||0;return {hardware,state};}
  async capabilities({refresh=false,model='auto'}={}){if(model!=='auto'&&!LOCAL_AGENT_MODELS.some(m=>m.id===model))throw fail('本地视觉Agent型号无效。',400);const {hardware,state}=await this.computeSnapshot(refresh);return {hardware,decision:chooseAgentCompute(hardware,{model}),localAgent:state,models:LOCAL_AGENT_MODELS.map(m=>({id:m.id,name:m.name,vram:m.vram,downloadBytes:m.downloadBytes})),notice:'纯云端不运行本地AI模型；普通读图、精确调色、程序特效、回贴和导出仍在本机做非模型计算。'};}

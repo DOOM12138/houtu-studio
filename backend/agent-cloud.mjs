@@ -44,7 +44,8 @@ export async function cloudSubject(service,w,node,token,run,inputAsset){
  const [preview,overlayPreview]=await Promise.all([service.preview(w.id,mask),service.preview(w.id,overlay)]);
  let evidence=null,inputs=[w.steps[0].output.previewAsset,preview,overlayPreview],prompt=maskCheckPrompt();
  if(w.config?.maskReviewPolicy===MASK_EVIDENCE_POLICY){
-  evidence=await prepareMaskEvidence(await service.bytes(w.id,inputAsset),mask,overlay,w.steps.find(s=>s.id==='inspect')?.output||{});
+  const original=await service.bytes(w.id,inputAsset),inspection=w.steps.find(s=>s.id==='inspect')?.output||{};
+  evidence=service.maskEvidence?await service.maskEvidence(original,mask,overlay,inspection):await prepareMaskEvidence(original,mask,overlay,inspection);
   const sheet=await service.workflows.putAsset(w.id,evidence.image,'image/png');inputs=[sheet.id];prompt=maskEvidencePrompt(evidence.report);candidate.maskEvidence={...evidence.report,sheetAsset:sheet.id};
  }
  candidate.maskOverlay=overlayPreview;candidate.maskPreview=preview;
